@@ -1,7 +1,7 @@
 # Morphing FrostyGlass Taskbar — Design
 
 Date: 2026-07-26  
-Status: Approved in conversation
+Status: Approved; rendering correction approved after first runtime screenshots
 
 ## Summary
 
@@ -46,9 +46,12 @@ merge separate XAML objects.
 
 ## Standalone Compatibility Policy
 
-Windows permits one XAML Diagnostics consumer at a time. The reliable first
-version therefore owns the relevant FrostyGlass styling and requires users to
-disable Windows 11 Taskbar Styler while this mod is enabled.
+The implementation obtains a live taskbar element through a `Taskbar.View.dll`
+symbol hook and traverses its existing `XamlRoot` on the taskbar UI thread. It
+does not open a second XAML Diagnostics session. The reliable first version
+still owns the relevant FrostyGlass properties and requires users to disable
+Windows 11 Taskbar Styler while this mod is enabled so two mods don't overwrite
+the same brushes, margins, and borders.
 
 The README will also instruct users to disable TranslucentTB,
 ExplorerBlurMica, and other tools that attach to the taskbar through XAML
@@ -63,9 +66,14 @@ The implementation will study and adapt narrowly scoped code from:
   per-monitor maximized-window tracking, taskbar-to-monitor mapping, excluded
   program lookup, WinEvent hooks, Peek, Win+Tab, and native taskbar background
   composition.
+- `ramensoftware/windhawk-mods/mods/taskbar-content-presenter-injector.wh.cpp`:
+  `Taskbar.View.dll` symbol hooks, conversion of a live native taskbar object
+  to `FrameworkElement`, UI-thread dispatch, and `XamlRoot` traversal.
+- `ramensoftware/windhawk-mods/mods/dynamic-taskbar-transparency.wh.cpp`:
+  the WindhawkBlur-style `XamlCompositionBrushBase`, Direct2D effect
+  definitions, and per-element compositor brush construction.
 - `ramensoftware/windhawk-mods/mods/windows-11-taskbar-styler.wh.cpp`:
-  XAML Diagnostics attachment, UI-thread dispatch, taskbar XAML discovery,
-  visual-tree recreation handling, and XAML value construction.
+  taskbar XAML target research and XAML value construction.
 - `ramensoftware/windows-11-taskbar-styling-guide/Themes/FrostyGlass/README.md`:
   visual values and the small subset of taskbar-specific styling targets.
 
@@ -80,11 +88,32 @@ The primary backend is XAML-first:
 1. Locate the stock full-width taskbar rectangle:
    `Taskbar.TaskbarBackground#BackgroundControl > Grid >
    Rectangle#BackgroundFill`.
-2. Make only that rectangle visible and assign an owned acrylic or blur-capable
-   brush.
-3. Animate the background rectangle independently of taskbar content.
+2. Create an owned WindhawkBlur-style composition brush for each target
+   element, using the compositor that owns that element.
+3. Make only the full-width rectangle visible and assign its owned blur brush.
+4. Assign separate owned blur brushes to the two local islands.
+5. Animate the background rectangle and local brush opacities independently of
+   taskbar content.
 
-If the stock rectangle is missing or the requested brush cannot be constructed,
+The composition brush is based on the current official
+`dynamic-taskbar-transparency.wh.cpp` implementation. It derives from
+`XamlCompositionBrushBase` and composes:
+
+- a compositor backdrop source;
+- a Gaussian blur effect;
+- a translucent color flood over the blurred backdrop.
+
+The ordinary XAML `AcrylicBrush` backend is removed. The first real-taskbar
+screenshots showed that it switched to its fully opaque `FallbackColor`, which
+produced a nearly black full-width slab and an opaque tray rectangle. The
+official implementation also documents `AcrylicBrush` as unreliable on
+multi-monitor taskbars.
+
+If composition-brush construction fails, the affected target receives a
+`SolidColorBrush` whose alpha exactly matches the configured tint opacity. The
+fallback therefore loses blur but can never become an opaque black slab.
+
+If the stock rectangle is missing,
 the backend falls back to applying the Taskbar Background Helper composition
 technique to the taskbar HWND for that monitor. The XAML and native full-width
 backends are alternatives; they are not rendered simultaneously.
@@ -151,10 +180,14 @@ properties are not modified.
 - Full-width strip opacity: `0`.
 - RootGrid background and border brush opacity: `1`.
 - SystemTrayFrameGrid background and border brush opacity: `1`.
+- Island blur amount: `18`.
+- Island tint: neutral `#323232` at `15%` alpha.
 - RootGrid margin: `0,4,0,4`.
 - SystemTrayFrameGrid margin: `12,4,12,4`.
 - Island corner radius: `10`.
 - Island border thickness: `1`.
+- Island border: a subtle vertical gray gradient rather than a bright solid
+  outline.
 
 These margins are applied once and remain fixed during normal crossfades. The
 initial activation can restyle the taskbar, but maximizing and restoring a
@@ -165,6 +198,8 @@ window does not move the icon containers.
 - Full-width strip opacity: `1`.
 - RootGrid background and border brush opacity: `0`.
 - SystemTrayFrameGrid background and border brush opacity: `0`.
+- Full-width blur amount: `24`.
+- Full-width tint: neutral `#323232` at `22%` alpha.
 - Full-width strip has no large outer corner radius.
 - Icon, clock, and tray content remain unchanged.
 
@@ -204,7 +239,9 @@ No permanent polling timer is used.
 
 ### TaskbarVisualRegistry
 
-- Attaches a XAML Diagnostics visual-tree watcher.
+- Hooks task-button visual-state updates in `Taskbar.View.dll` and uses the
+  resulting live `FrameworkElement` as a safe entry point.
+- Traverses the element's existing `XamlRoot` on its owning UI thread.
 - Detects the primary and secondary taskbar XAML hosts.
 - Maps each taskbar HWND and visual tree to an `HMONITOR`.
 - Holds `winrt::weak_ref` references to the three target elements.
@@ -225,8 +262,11 @@ No permanent polling timer is used.
 
 ### FullWidthBackdrop
 
-- Chooses the XAML rectangle backend when its visual and brush creation are
+- Chooses the XAML rectangle backend when its visual and composition brush are
   usable.
+- Creates every composition brush against its target element's compositor.
+- Falls back to a translucent solid brush, with the same configured alpha, if
+  composition effect construction fails.
 - Falls back per taskbar to native HWND composition when XAML initialization
   fails.
 - Restores the original XAML fill or native accent policy during teardown.
@@ -253,10 +293,10 @@ WinEvent callbacks never access XAML objects directly.
 Default animation duration is 260 ms. XAML animations use the compositor-backed
 Storyboard path and do not require a frame timer.
 
-The native fallback uses a thread-pool timer at `animationFps` only for the
-duration of an active transition. Each per-monitor transition has a generation
-token. A replacement transition increments the token, causing prior callbacks
-to exit without committing a stale final value.
+The V1 native fallback switches its taskbar HWND composition at the transition
+boundary while the local XAML brushes still animate. `animationFps` is retained
+for a later alpha-interpolated native fallback; it has no effect while the stock
+XAML background is available.
 
 Full-width and local backgrounds crossfade concurrently:
 
@@ -281,11 +321,12 @@ The Windhawk settings block exposes:
 | `maximizedTopInset` | `0` | Experimental maximized top inset |
 | `maximizedBottomInset` | `0` | Experimental maximized bottom inset |
 | `maximizedCornerRadius` | `0` | Experimental maximized radius |
-| `desktopTintColor` | `#101218` | Desktop island tint |
-| `desktopTintOpacity` | `0.30` | Desktop island tint opacity |
-| `maximizedTintColor` | `#0C0E14` | Full-width strip tint |
-| `maximizedTintOpacity` | `0.48` | Full-width strip tint opacity |
-| `blurAmount` | `18` | Requested blur strength |
+| `desktopTintColor` | `#323232` | Desktop island tint |
+| `desktopTintOpacity` | `0.15` | Desktop island tint opacity |
+| `maximizedTintColor` | `#323232` | Full-width strip tint |
+| `maximizedTintOpacity` | `0.22` | Full-width strip tint opacity |
+| `blurAmount` | `18` | Desktop island Gaussian blur strength |
+| `maximizedBlurAmount` | `24` | Full-width Gaussian blur strength |
 | `animateCornerRadius` | `true` | Experimental radius animation toggle |
 | `animateMargins` | `false` | Experimental margin animation toggle |
 | `advancedGeometryMorph` | `false` | Enables experimental geometry changes |
@@ -312,7 +353,9 @@ unrecoverable backend errors; event-level logs require `debugLogging=true`.
 
 - Every XAML access first resolves a weak reference and verifies the element.
 - Missing elements disable styling only for the affected taskbar.
-- A failed XAML backdrop switches only that taskbar to the native fallback.
+- A failed composition brush first degrades to a translucent solid brush.
+- A missing full-width XAML backdrop switches only that taskbar to the native
+  fallback.
 - Exceptions are caught at WinRT/UI-thread boundaries and do not escape into
   Explorer.
 - Unload first prevents new work, removes WinEvent hooks, stops the monitoring
@@ -335,6 +378,8 @@ Compilation is necessary but not sufficient.
 - Review every modified dependency property for a corresponding restoration
   path.
 - Confirm that debug-only event logs are guarded.
+- Confirm that no fallback brush can become more opaque than its configured
+  tint opacity.
 
 ### Manual taskbar matrix
 
@@ -353,6 +398,8 @@ The README will contain a result table for:
 - Explorer restart and mod unload/reload.
 - Sleep/resume.
 - Animation disabled and experimental geometry enabled.
+- Bright and dark wallpaper regions to verify that the brush is genuinely
+  translucent rather than using an opaque fallback.
 
 For every scenario, the reviewer records state detection, icon stability,
 animation continuity, visual artifacts, crashes, and restoration behavior.
@@ -361,14 +408,18 @@ verified.
 
 ## Known Limitations
 
-- Windows 11 Taskbar Styler and other XAML Diagnostics consumers must be
-  disabled.
+- Windows 11 Taskbar Styler must be disabled because it owns the same taskbar
+  dependency properties. Disabling other taskbar XAML/composition tools is
+  recommended during initial validation.
 - The mod does not alter Windows auto-hide; a continuously visible taskbar
   requires auto-hide to be disabled separately.
 - Future Windows builds can rename or restructure private taskbar XAML. Missing
   targets are handled safely but cannot be styled.
-- Acrylic rendering and the native fallback can vary between Windows builds and
+- Composition blur and the native fallback can vary between Windows builds and
   graphics configurations.
+- The solid-color safety fallback preserves transparency but has no blur.
+- The V1 native fallback changes alpha at the transition boundary instead of
+  interpolating it frame-by-frame.
 - `advancedGeometryMorph` can introduce layout jitter and is not part of the
   stable default path.
 - Real taskbar testing is required for multi-monitor mapping, blur quality,
