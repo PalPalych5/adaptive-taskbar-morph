@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a scene, mode, preset, or compatibility improvement
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Describe the workflow that the current three scenes cannot express
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Compatibility and performance considerations
+      description: Mention related taskbar mods or polling requirements
+

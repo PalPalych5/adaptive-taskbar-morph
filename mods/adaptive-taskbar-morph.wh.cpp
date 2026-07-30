@@ -1,0 +1,5118 @@
+// ==WindhawkMod==
+// @id              adaptive-taskbar-morph
+// @name            Adaptive Taskbar Morph
+// @name:ru-RU      Adaptive Taskbar Morph
+// @description     Adapts the Windows 11 taskbar background to desktop, windowed, and maximized scenes
+// @description:ru-RU Адаптирует фон панели задач Windows 11 для рабочего стола, обычных и развёрнутых окон
+// @version         1.0.0
+// @author          Pavel Kudryavtsev
+// @github          https://github.com/PalPalych5
+// @homepage        https://github.com/PalPalych5/adaptive-taskbar-morph
+// @include         explorer.exe
+// @architecture    x86-64
+// @compilerOptions -ldwmapi -lgdi32 -lole32 -loleaut32 -lruntimeobject
+// @license         GPL-3.0
+// ==/WindhawkMod==
+
+// ==WindhawkModReadme==
+/*
+# Adaptive Taskbar Morph
+
+![Desktop, windowed, and maximized scenes](https://raw.githubusercontent.com/PalPalych5/adaptive-taskbar-morph/main/assets/hero-static.png)
+
+Give every monitor a taskbar background that matches what is happening on it.
+Choose a preset or independently assign **Capsules**, **Full bar**,
+**Windows default**, or **Transparent** to the Desktop, Windowed, and Maximized
+scenes.
+
+The default **Adaptive Morph** preset keeps floating glass capsules on the
+desktop and around normal windows, then morphs into an adaptive full-width bar
+for maximized windows.
+
+## Quick start
+
+1. Install and enable the mod.
+2. Open **Settings** and choose a preset.
+3. Optionally override any scene under **Scenes**.
+
+The mod is event-driven and works per monitor. It doesn't hide the taskbar or
+change icon sizes.
+
+## Compatibility
+
+Avoid combining it with mods or tools that also replace the Windows 11 taskbar
+background, `RootGrid`, `SystemTrayFrameGrid`, `BackgroundFill`, taskbar
+geometry, or auto-hide behavior.
+
+[Documentation and screenshots](https://github.com/PalPalych5/adaptive-taskbar-morph)
+
+---
+
+# Adaptive Taskbar Morph (Русский)
+
+Мод отдельно распознаёт рабочий стол, обычные окна и развёрнутые окна на каждом
+мониторе. Для каждой сцены можно выбрать капсулы, полную полосу, штатный фон
+Windows или прозрачный фон.
+
+По умолчанию используются стеклянные капсулы, а при разворачивании окна они
+плавно сменяются адаптивной полосой на всю ширину.
+
+[Подробное описание на русском](https://github.com/PalPalych5/adaptive-taskbar-morph/blob/main/README.ru.md)
+*/
+// ==/WindhawkModReadme==
+
+// ==WindhawkModSettings==
+/*
+- preset: adaptiveMorph
+  $name: Preset
+  $name:ru-RU: Пресет
+  $options:
+  - adaptiveMorph: Adaptive Morph
+  - minimal: Minimal
+  - alwaysCapsules: Always Capsules
+  - alwaysFullBar: Always Full bar
+  $options:ru-RU:
+  - adaptiveMorph: Адаптивный морфинг
+  - minimal: Минимальный
+  - alwaysCapsules: Всегда капсулы
+  - alwaysFullBar: Всегда полная полоса
+- scenes:
+  - desktop: usePreset
+    $name: Desktop
+    $name:ru-RU: Рабочий стол
+    $options:
+    - usePreset: Use preset
+    - capsules: Capsules
+    - fullBar: Full bar
+    - windowsDefault: Windows default
+    - transparent: Transparent
+    $options:ru-RU:
+    - usePreset: Использовать пресет
+    - capsules: Капсулы
+    - fullBar: Полная полоса
+    - windowsDefault: Штатный фон Windows
+    - transparent: Прозрачный фон
+  - windowed: usePreset
+    $name: Windowed
+    $name:ru-RU: Обычные окна
+    $options:
+    - usePreset: Use preset
+    - capsules: Capsules
+    - fullBar: Full bar
+    - windowsDefault: Windows default
+    - transparent: Transparent
+    $options:ru-RU:
+    - usePreset: Использовать пресет
+    - capsules: Капсулы
+    - fullBar: Полная полоса
+    - windowsDefault: Штатный фон Windows
+    - transparent: Прозрачный фон
+  - maximized: usePreset
+    $name: Maximized
+    $name:ru-RU: Развёрнутое окно
+    $options:
+    - usePreset: Use preset
+    - capsules: Capsules
+    - fullBar: Full bar
+    - windowsDefault: Windows default
+    - transparent: Transparent
+    $options:ru-RU:
+    - usePreset: Использовать пресет
+    - capsules: Капсулы
+    - fullBar: Полная полоса
+    - windowsDefault: Штатный фон Windows
+    - transparent: Прозрачный фон
+- capsuleAppearance:
+  - tintColor: "#303238"
+    $name: Tint color
+    $name:ru-RU: Цвет оттенка
+  - tintOpacity: 18
+    $name: Tint opacity (%)
+    $name:ru-RU: Непрозрачность оттенка (%)
+  - blurAmount: 20
+    $name: Blur amount
+    $name:ru-RU: Сила размытия
+  - cornerRadius: 10
+    $name: Corner radius
+    $name:ru-RU: Радиус скругления
+  - topInset: 0
+    $name: Top inset
+    $name:ru-RU: Верхний отступ
+  - bottomInset: 4
+    $name: Bottom inset
+    $name:ru-RU: Нижний отступ
+- fullBarAppearance:
+  - colorMode: adaptive
+    $name: Color mode
+    $name:ru-RU: Режим цвета
+    $options:
+    - adaptive: Adaptive to active window
+    - static: Static
+    $options:ru-RU:
+    - adaptive: По активному окну
+    - static: Статический
+  - fallbackColor: "#101218"
+    $name: Fallback color
+    $name:ru-RU: Резервный цвет
+  - adaptiveStrength: 65
+    $name: Adaptive color strength (%)
+    $name:ru-RU: Сила адаптивного цвета (%)
+  - cornerRadius: 0
+    $name: Corner radius
+    $name:ru-RU: Радиус скругления
+  - topInset: 0
+    $name: Top inset
+    $name:ru-RU: Верхний отступ
+  - bottomInset: 0
+    $name: Bottom inset
+    $name:ru-RU: Нижний отступ
+- behavior:
+  - enableAnimation: true
+    $name: Enable animation
+    $name:ru-RU: Включить анимацию
+  - animationDurationMs: 260
+    $name: Animation duration (ms)
+    $name:ru-RU: Длительность анимации (мс)
+  - fullscreen: ignore
+    $name: Fullscreen behavior
+    $name:ru-RU: Полноэкранные окна
+    $options:
+    - ignore: Ignore
+    - useMaximizedProfile: Use Maximized profile
+    $options:ru-RU:
+    - ignore: Игнорировать
+    - useMaximizedProfile: Использовать профиль Maximized
+  - excludedPrograms: [""]
+    $name: Excluded programs
+    $name:ru-RU: Исключённые программы
+    $description: Process names, full paths, or application IDs
+    $description:ru-RU: Имена процессов, полные пути или идентификаторы приложений
+- advanced:
+  - debugLogging: false
+    $name: Debug logging
+    $name:ru-RU: Журнал отладки
+*/
+// ==/WindhawkModSettings==
+
+namespace adaptive_taskbar_morph {
+
+enum class Scene {
+    Desktop,
+    Windowed,
+    Maximized,
+};
+
+enum class VisualMode {
+    Capsules,
+    FullBar,
+    WindowsDefault,
+    Transparent,
+};
+
+enum class SceneMode {
+    UsePreset,
+    Capsules,
+    FullBar,
+    WindowsDefault,
+    Transparent,
+};
+
+enum class Preset {
+    AdaptiveMorph,
+    Minimal,
+    AlwaysCapsules,
+    AlwaysFullBar,
+};
+
+constexpr wchar_t FoldTaskbarClassCharacter(wchar_t character) {
+    return character >= L'A' && character <= L'Z'
+               ? character + (L'a' - L'A')
+               : character;
+}
+
+constexpr bool TaskbarClassNameEquals(const wchar_t* actual,
+                                      const wchar_t* expected) {
+    if (!actual || !expected) {
+        return false;
+    }
+    while (*actual && *expected) {
+        if (FoldTaskbarClassCharacter(*actual) !=
+            FoldTaskbarClassCharacter(*expected)) {
+            return false;
+        }
+        actual++;
+        expected++;
+    }
+    return *actual == L'\0' && *expected == L'\0';
+}
+
+constexpr bool IsAllowedTaskbarClassName(const wchar_t* className) {
+    return TaskbarClassNameEquals(className, L"Shell_TrayWnd") ||
+           TaskbarClassNameEquals(className, L"Shell_SecondaryTrayWnd");
+}
+
+constexpr Scene ResolveScene(bool hasWindowed,
+                             bool hasMaximized,
+                             bool specialViewActive) {
+    if (specialViewActive) {
+        return Scene::Desktop;
+    }
+    if (hasMaximized) {
+        return Scene::Maximized;
+    }
+    return hasWindowed ? Scene::Windowed : Scene::Desktop;
+}
+
+constexpr VisualMode ResolvePresetMode(Preset preset, Scene scene) {
+    switch (preset) {
+        case Preset::AdaptiveMorph:
+            return scene == Scene::Maximized ? VisualMode::FullBar
+                                             : VisualMode::Capsules;
+        case Preset::Minimal:
+            return scene == Scene::Desktop ? VisualMode::Transparent
+                 : scene == Scene::Windowed ? VisualMode::Capsules
+                                            : VisualMode::FullBar;
+        case Preset::AlwaysCapsules:
+            return VisualMode::Capsules;
+        case Preset::AlwaysFullBar:
+            return VisualMode::FullBar;
+    }
+    return VisualMode::Capsules;
+}
+
+constexpr VisualMode ResolveVisualMode(Preset preset,
+                                       Scene scene,
+                                       SceneMode sceneMode) {
+    switch (sceneMode) {
+        case SceneMode::UsePreset:
+            return ResolvePresetMode(preset, scene);
+        case SceneMode::Capsules:
+            return VisualMode::Capsules;
+        case SceneMode::FullBar:
+            return VisualMode::FullBar;
+        case SceneMode::WindowsDefault:
+            return VisualMode::WindowsDefault;
+        case SceneMode::Transparent:
+            return VisualMode::Transparent;
+    }
+    return ResolvePresetMode(preset, scene);
+}
+
+}  // namespace adaptive_taskbar_morph
+
+#ifndef ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
+
+// Source code is published under the GNU General Public License v3.0.
+//
+// Window tracking and native taskbar backdrop code are adapted from:
+// https://github.com/ramensoftware/windhawk-mods/blob/main/mods/taskbar-background-helper.wh.cpp
+// Copyright (c) Michael Maltsev (m417z), GPL-3.0.
+//
+// The Taskbar.View symbol-hook/XAML discovery approach is adapted from:
+// https://github.com/ramensoftware/windhawk-mods/blob/main/mods/taskbar-content-presenter-injector.wh.cpp
+// Copyright (c) Lockframe, GPL-3.0.
+//
+// The WindhawkBlur-style XAML composition brush and Direct2D effect interop
+// definitions are adapted from:
+// https://github.com/ramensoftware/windhawk-mods/blob/main/mods/dynamic-taskbar-transparency.wh.cpp
+// Copyright (c) 11581, GPL-3.0.
+
+#ifndef WH_MOD_ID
+#define WH_MOD_ID L"adaptive-taskbar-morph"
+#endif
+
+#include <windhawk_utils.h>
+
+#include <initguid.h>
+#include <d2d1_1.h>
+#include <dwmapi.h>
+#include <windows.graphics.effects.h>
+
+#undef GetCurrentTime
+
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Graphics.Effects.h>
+#include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.Xaml.Automation.Peers.h>
+#include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Hosting.h>
+#include <winrt/Windows.UI.Xaml.Media.Animation.h>
+#include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
+#include <winrt/Windows.UI.Xaml.h>
+#include <winrt/base.h>
+
+#define WH_WINRT_WINUI2
+#include <winrt/Microsoft.UI.Xaml.Controls.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdarg>
+#include <cstdint>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+using namespace winrt::Windows::UI::Xaml;
+namespace wuxc = winrt::Windows::UI::Xaml::Controls;
+namespace wuxm = winrt::Windows::UI::Xaml::Media;
+namespace wuxa = winrt::Windows::UI::Xaml::Media::Animation;
+namespace wuxs = winrt::Windows::UI::Xaml::Shapes;
+namespace wuxap = winrt::Windows::UI::Xaml::Automation::Peers;
+namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
+namespace wf = winrt::Windows::Foundation;
+namespace wge = winrt::Windows::Graphics::Effects;
+namespace wuc = winrt::Windows::UI::Composition;
+namespace wuxh = winrt::Windows::UI::Xaml::Hosting;
+namespace awge = ABI::Windows::Graphics::Effects;
+
+constexpr wchar_t kRuntimeTracePath[] =
+    L"C:\\tmp\\adaptive-taskbar-morph-runtime.log";
+
+std::mutex g_runtimeTraceMutex;
+HANDLE g_runtimeTraceFile = INVALID_HANDLE_VALUE;
+std::atomic<bool> g_runtimeTraceEnabled = false;
+
+void ResetRuntimeTrace() {
+    std::lock_guard lock(g_runtimeTraceMutex);
+    if (g_runtimeTraceFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_runtimeTraceFile);
+        g_runtimeTraceFile = INVALID_HANDLE_VALUE;
+    }
+    if (!g_runtimeTraceEnabled.load(std::memory_order_acquire)) {
+        return;
+    }
+    g_runtimeTraceFile = CreateFileW(
+        kRuntimeTracePath, FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+void CloseRuntimeTrace() {
+    std::lock_guard lock(g_runtimeTraceMutex);
+    if (g_runtimeTraceFile != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_runtimeTraceFile);
+        g_runtimeTraceFile = INVALID_HANDLE_VALUE;
+    }
+}
+
+void RuntimeTrace(const wchar_t* format, ...) {
+    if (!g_runtimeTraceEnabled.load(std::memory_order_acquire)) {
+        return;
+    }
+    wchar_t message[1024];
+    va_list args;
+    va_start(args, format);
+    _vsnwprintf_s(message, ARRAYSIZE(message), _TRUNCATE, format, args);
+    va_end(args);
+
+    SYSTEMTIME time{};
+    GetLocalTime(&time);
+    wchar_t line[1200];
+    _snwprintf_s(
+        line, ARRAYSIZE(line), _TRUNCATE,
+        L"%02u:%02u:%02u.%03u [pid=%lu tid=%lu] %s\r\n", time.wHour,
+        time.wMinute, time.wSecond, time.wMilliseconds, GetCurrentProcessId(),
+        GetCurrentThreadId(), message);
+
+    char utf8[4096];
+    int bytesRequired = WideCharToMultiByte(
+        CP_UTF8, 0, line, -1, utf8, ARRAYSIZE(utf8), nullptr, nullptr);
+    if (bytesRequired > 1) {
+        std::lock_guard lock(g_runtimeTraceMutex);
+        if (g_runtimeTraceFile == INVALID_HANDLE_VALUE) {
+            return;
+        }
+        DWORD written = 0;
+        WriteFile(g_runtimeTraceFile, utf8,
+                  static_cast<DWORD>(bytesRequired - 1), &written, nullptr);
+    }
+}
+
+#if __cplusplus < 202302L
+DECLARE_HANDLE(CO_MTA_USAGE_COOKIE);
+WINOLEAPI CoIncrementMTAUsage(CO_MTA_USAGE_COOKIE* cookie);
+WINOLEAPI CoDecrementMTAUsage(CO_MTA_USAGE_COOKIE cookie);
+#endif
+
+#ifndef EVENT_OBJECT_CLOAKED
+#define EVENT_OBJECT_CLOAKED 0x8017
+#define EVENT_OBJECT_UNCLOAKED 0x8018
+#endif
+
+constexpr DWORD EVENT_SYSTEM_PEEKSTART = 0x0021;
+constexpr DWORD EVENT_SYSTEM_PEEKEND = 0x0022;
+
+struct Settings {
+    adaptive_taskbar_morph::Preset preset;
+    adaptive_taskbar_morph::SceneMode desktopMode;
+    adaptive_taskbar_morph::SceneMode windowedMode;
+    adaptive_taskbar_morph::SceneMode maximizedMode;
+    bool enabledAnimation;
+    int animationDurationMs;
+    int desktopTopInset;
+    int desktopBottomInset;
+    int desktopCornerRadius;
+    int maximizedTopInset;
+    int maximizedBottomInset;
+    int maximizedCornerRadius;
+    winrt::Windows::UI::Color desktopTintColor;
+    double desktopTintOpacity;
+    winrt::Windows::UI::Color maximizedTintColor;
+    int blurAmount;
+    bool adaptiveColor;
+    double adaptiveStrength;
+    bool treatFullscreenAsMaximized;
+    std::unordered_set<std::wstring> excludedPrograms;
+    bool debugLogging;
+};
+
+Settings g_settings{};
+std::mutex g_settingsMutex;
+std::atomic<bool> g_unloading = false;
+std::atomic<bool> g_taskbarViewDllLoaded = false;
+
+Settings GetSettingsSnapshot() {
+    std::lock_guard lock(g_settingsMutex);
+    return g_settings;
+}
+
+bool IsDebugLoggingEnabled() {
+    std::lock_guard lock(g_settingsMutex);
+    return g_settings.debugLogging;
+}
+
+#define DebugLog(...)                \
+    do {                             \
+        if (IsDebugLoggingEnabled()) \
+            Wh_Log(__VA_ARGS__);     \
+    } while (0)
+
+winrt::Windows::UI::Color ParseColor(PCWSTR text,
+                                     winrt::Windows::UI::Color fallback) {
+    if (!text || wcslen(text) != 7 || text[0] != L'#') {
+        return fallback;
+    }
+
+    WCHAR* end = nullptr;
+    unsigned long value = wcstoul(text + 1, &end, 16);
+    if (!end || *end) {
+        return fallback;
+    }
+
+    return {
+        .A = 0xFF,
+        .R = static_cast<uint8_t>((value >> 16) & 0xFF),
+        .G = static_cast<uint8_t>((value >> 8) & 0xFF),
+        .B = static_cast<uint8_t>(value & 0xFF),
+    };
+}
+
+std::wstring Uppercase(std::wstring value) {
+    if (!value.empty()) {
+        LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, value.data(),
+                      static_cast<int>(value.size()), value.data(),
+                      static_cast<int>(value.size()), nullptr, nullptr, 0);
+    }
+    return value;
+}
+
+adaptive_taskbar_morph::Preset ParsePreset(PCWSTR value) {
+    using adaptive_taskbar_morph::Preset;
+    if (value && wcscmp(value, L"minimal") == 0) {
+        return Preset::Minimal;
+    }
+    if (value && wcscmp(value, L"alwaysCapsules") == 0) {
+        return Preset::AlwaysCapsules;
+    }
+    if (value && wcscmp(value, L"alwaysFullBar") == 0) {
+        return Preset::AlwaysFullBar;
+    }
+    return Preset::AdaptiveMorph;
+}
+
+adaptive_taskbar_morph::SceneMode ParseSceneMode(PCWSTR value) {
+    using adaptive_taskbar_morph::SceneMode;
+    if (value && wcscmp(value, L"capsules") == 0) {
+        return SceneMode::Capsules;
+    }
+    if (value && wcscmp(value, L"fullBar") == 0) {
+        return SceneMode::FullBar;
+    }
+    if (value && wcscmp(value, L"windowsDefault") == 0) {
+        return SceneMode::WindowsDefault;
+    }
+    if (value && wcscmp(value, L"transparent") == 0) {
+        return SceneMode::Transparent;
+    }
+    return SceneMode::UsePreset;
+}
+
+void LoadSettings() {
+    std::lock_guard lock(g_settingsMutex);
+    PCWSTR preset = Wh_GetStringSetting(L"preset");
+    PCWSTR desktopMode = Wh_GetStringSetting(L"scenes.desktop");
+    PCWSTR windowedMode = Wh_GetStringSetting(L"scenes.windowed");
+    PCWSTR maximizedMode = Wh_GetStringSetting(L"scenes.maximized");
+    g_settings.preset = ParsePreset(preset);
+    g_settings.desktopMode = ParseSceneMode(desktopMode);
+    g_settings.windowedMode = ParseSceneMode(windowedMode);
+    g_settings.maximizedMode = ParseSceneMode(maximizedMode);
+    Wh_FreeStringSetting(preset);
+    Wh_FreeStringSetting(desktopMode);
+    Wh_FreeStringSetting(windowedMode);
+    Wh_FreeStringSetting(maximizedMode);
+
+    g_settings.enabledAnimation =
+        Wh_GetIntSetting(L"behavior.enableAnimation");
+    g_settings.animationDurationMs =
+        std::clamp(Wh_GetIntSetting(L"behavior.animationDurationMs"), 0, 5000);
+    g_settings.desktopTopInset =
+        std::clamp(Wh_GetIntSetting(L"capsuleAppearance.topInset"), 0, 24);
+    g_settings.desktopBottomInset =
+        std::clamp(Wh_GetIntSetting(L"capsuleAppearance.bottomInset"), 0, 24);
+    g_settings.desktopCornerRadius =
+        std::clamp(
+            Wh_GetIntSetting(L"capsuleAppearance.cornerRadius"), 0, 40);
+    g_settings.maximizedTopInset =
+        std::clamp(Wh_GetIntSetting(L"fullBarAppearance.topInset"), 0, 24);
+    g_settings.maximizedBottomInset =
+        std::clamp(
+            Wh_GetIntSetting(L"fullBarAppearance.bottomInset"), 0, 24);
+    g_settings.maximizedCornerRadius =
+        std::clamp(
+            Wh_GetIntSetting(L"fullBarAppearance.cornerRadius"), 0, 40);
+
+    const winrt::Windows::UI::Color desktopTintFallback{
+        0xFF, 0x30, 0x32, 0x38};
+    const winrt::Windows::UI::Color maximizedTintFallback{
+        0xFF, 0x10, 0x12, 0x18};
+
+    PCWSTR desktopColor =
+        Wh_GetStringSetting(L"capsuleAppearance.tintColor");
+    PCWSTR maximizedColor =
+        Wh_GetStringSetting(L"fullBarAppearance.fallbackColor");
+    int desktopTintOpacity =
+        std::clamp(
+            Wh_GetIntSetting(L"capsuleAppearance.tintOpacity"), 0, 100);
+    g_settings.desktopTintColor =
+        ParseColor(desktopColor, desktopTintFallback);
+    g_settings.maximizedTintColor =
+        ParseColor(maximizedColor, maximizedTintFallback);
+    g_settings.desktopTintOpacity = desktopTintOpacity / 100.0;
+    g_settings.blurAmount =
+        std::clamp(
+            Wh_GetIntSetting(L"capsuleAppearance.blurAmount"), 0, 100);
+
+    Wh_FreeStringSetting(desktopColor);
+    Wh_FreeStringSetting(maximizedColor);
+
+    PCWSTR colorMode =
+        Wh_GetStringSetting(L"fullBarAppearance.colorMode");
+    g_settings.adaptiveColor =
+        !colorMode || wcscmp(colorMode, L"static") != 0;
+    Wh_FreeStringSetting(colorMode);
+    g_settings.adaptiveStrength =
+        std::clamp(
+            Wh_GetIntSetting(L"fullBarAppearance.adaptiveStrength"), 0, 100) /
+        100.0;
+    g_settings.debugLogging =
+        Wh_GetIntSetting(L"advanced.debugLogging");
+    g_runtimeTraceEnabled.store(
+        g_settings.debugLogging, std::memory_order_release);
+
+    PCWSTR fullscreenBehavior =
+        Wh_GetStringSetting(L"behavior.fullscreen");
+    g_settings.treatFullscreenAsMaximized =
+        fullscreenBehavior &&
+        wcscmp(fullscreenBehavior, L"useMaximizedProfile") == 0;
+    Wh_FreeStringSetting(fullscreenBehavior);
+
+    g_settings.excludedPrograms.clear();
+    for (int i = 0;; i++) {
+        PCWSTR value =
+            Wh_GetStringSetting(L"behavior.excludedPrograms[%d]", i);
+        bool hasValue = value && *value;
+        if (hasValue) {
+            g_settings.excludedPrograms.insert(Uppercase(value));
+        }
+        Wh_FreeStringSetting(value);
+        if (!hasValue) {
+            break;
+        }
+    }
+}
+
+template <>
+inline constexpr winrt::guid
+    winrt::impl::guid_v<winrt::impl::abi_t<wf::IPropertyValue>>{
+        winrt::impl::guid_v<wf::IPropertyValue>};
+
+typedef enum MORPH_GAUSSIANBLUR_OPTIMIZATION {
+    MORPH_GAUSSIANBLUR_OPTIMIZATION_SPEED = 0,
+    MORPH_GAUSSIANBLUR_OPTIMIZATION_BALANCED = 1,
+    MORPH_GAUSSIANBLUR_OPTIMIZATION_QUALITY = 2,
+    MORPH_GAUSSIANBLUR_OPTIMIZATION_FORCE_DWORD = 0xffffffff
+} MORPH_GAUSSIANBLUR_OPTIMIZATION;
+
+#ifndef BUILD_WINDOWS
+namespace ABI {
+#endif
+namespace Windows {
+namespace Graphics {
+namespace Effects {
+
+typedef interface IGraphicsEffectSource IGraphicsEffectSource;
+typedef interface IGraphicsEffectD2D1Interop IGraphicsEffectD2D1Interop;
+
+typedef enum GRAPHICS_EFFECT_PROPERTY_MAPPING {
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_UNKNOWN,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORX,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORY,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORZ,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_VECTORW,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_RECT_TO_VECTOR4,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_RADIANS_TO_DEGREES,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_COLORMATRIX_ALPHA_MODE,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_COLOR_TO_VECTOR3,
+    GRAPHICS_EFFECT_PROPERTY_MAPPING_COLOR_TO_VECTOR4
+} GRAPHICS_EFFECT_PROPERTY_MAPPING;
+
+#undef INTERFACE
+#define INTERFACE IGraphicsEffectD2D1Interop
+DECLARE_INTERFACE_IID_(IGraphicsEffectD2D1Interop,
+                       IUnknown,
+                       "2FC57384-A068-44D7-A331-30982FCF7177") {
+    STDMETHOD(GetEffectId)(_Out_ GUID* id) PURE;
+    STDMETHOD(GetNamedPropertyMapping)
+    (LPCWSTR name,
+     _Out_ UINT* index,
+     _Out_ GRAPHICS_EFFECT_PROPERTY_MAPPING* mapping) PURE;
+    STDMETHOD(GetPropertyCount)(_Out_ UINT* count) PURE;
+    STDMETHOD(GetProperty)
+    (UINT index, _Outptr_ winrt::impl::abi_t<wf::IPropertyValue>** value) PURE;
+    STDMETHOD(GetSource)(UINT index,
+                         _Outptr_ IGraphicsEffectSource** source) PURE;
+    STDMETHOD(GetSourceCount)(_Out_ UINT* count) PURE;
+};
+
+}  // namespace Effects
+}  // namespace Graphics
+}  // namespace Windows
+#ifndef BUILD_WINDOWS
+}  // namespace ABI
+#endif
+
+template <>
+inline constexpr winrt::guid
+    winrt::impl::guid_v<awge::IGraphicsEffectD2D1Interop>{
+        0x2FC57384,
+        0xA068,
+        0x44D7,
+        {0xA3, 0x31, 0x30, 0x98, 0x2F, 0xCF, 0x71, 0x77}};
+
+struct CompositeEffect
+    : winrt::implements<CompositeEffect,
+                        wge::IGraphicsEffect,
+                        wge::IGraphicsEffectSource,
+                        awge::IGraphicsEffectD2D1Interop> {
+    HRESULT STDMETHODCALLTYPE GetEffectId(GUID* id) noexcept override {
+        if (!id) {
+            return E_INVALIDARG;
+        }
+        *id = CLSID_D2D1Composite;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetNamedPropertyMapping(
+        LPCWSTR name,
+        UINT* index,
+        awge::GRAPHICS_EFFECT_PROPERTY_MAPPING* mapping) noexcept override {
+        if (!name || !index || !mapping) {
+            return E_INVALIDARG;
+        }
+        if (std::wstring_view(name) == L"Mode") {
+            *index = D2D1_COMPOSITE_PROP_MODE;
+            *mapping = awge::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
+            return S_OK;
+        }
+        return E_INVALIDARG;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetPropertyCount(UINT* count) noexcept override {
+        if (!count) {
+            return E_INVALIDARG;
+        }
+        *count = 1;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetProperty(
+        UINT index,
+        winrt::impl::abi_t<wf::IPropertyValue>** value) noexcept override try {
+        if (!value) {
+            return E_INVALIDARG;
+        }
+        if (index != D2D1_COMPOSITE_PROP_MODE) {
+            return E_BOUNDS;
+        }
+        *value = wf::PropertyValue::CreateUInt32(static_cast<UINT32>(Mode))
+                     .as<winrt::impl::abi_t<wf::IPropertyValue>>()
+                     .detach();
+        return S_OK;
+    } catch (...) {
+        return winrt::to_hresult();
+    }
+
+    HRESULT STDMETHODCALLTYPE GetSource(UINT index,
+                                        awge::IGraphicsEffectSource** source)
+        noexcept override try {
+        if (!source) {
+            return E_INVALIDARG;
+        }
+        winrt::copy_to_abi(Sources.at(index), *reinterpret_cast<void**>(source));
+        return S_OK;
+    } catch (...) {
+        return winrt::to_hresult();
+    }
+
+    HRESULT STDMETHODCALLTYPE GetSourceCount(UINT* count) noexcept override {
+        if (!count) {
+            return E_INVALIDARG;
+        }
+        *count = static_cast<UINT>(Sources.size());
+        return S_OK;
+    }
+
+    winrt::hstring Name() {
+        return name;
+    }
+
+    void Name(winrt::hstring value) {
+        name = value;
+    }
+
+    std::vector<wge::IGraphicsEffectSource> Sources;
+    D2D1_COMPOSITE_MODE Mode = D2D1_COMPOSITE_MODE_SOURCE_OVER;
+
+   private:
+    winrt::hstring name = L"CompositeEffect";
+};
+
+struct FloodEffect
+    : winrt::implements<FloodEffect,
+                        wge::IGraphicsEffect,
+                        wge::IGraphicsEffectSource,
+                        awge::IGraphicsEffectD2D1Interop> {
+    HRESULT STDMETHODCALLTYPE GetEffectId(GUID* id) noexcept override {
+        if (!id) {
+            return E_INVALIDARG;
+        }
+        *id = CLSID_D2D1Flood;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetNamedPropertyMapping(
+        LPCWSTR name,
+        UINT* index,
+        awge::GRAPHICS_EFFECT_PROPERTY_MAPPING* mapping) noexcept override {
+        if (!name || !index || !mapping) {
+            return E_INVALIDARG;
+        }
+        if (std::wstring_view(name) == L"Color") {
+            *index = D2D1_FLOOD_PROP_COLOR;
+            *mapping = awge::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
+            return S_OK;
+        }
+        return E_INVALIDARG;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetPropertyCount(UINT* count) noexcept override {
+        if (!count) {
+            return E_INVALIDARG;
+        }
+        *count = 1;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetProperty(
+        UINT index,
+        winrt::impl::abi_t<wf::IPropertyValue>** value) noexcept override try {
+        if (!value) {
+            return E_INVALIDARG;
+        }
+        if (index != D2D1_FLOOD_PROP_COLOR) {
+            return E_BOUNDS;
+        }
+        *value = wf::PropertyValue::CreateSingleArray({
+                     Color.R / 255.0f,
+                     Color.G / 255.0f,
+                     Color.B / 255.0f,
+                     Color.A / 255.0f,
+                 })
+                     .as<winrt::impl::abi_t<wf::IPropertyValue>>()
+                     .detach();
+        return S_OK;
+    } catch (...) {
+        return winrt::to_hresult();
+    }
+
+    HRESULT STDMETHODCALLTYPE GetSource(UINT,
+                                        awge::IGraphicsEffectSource** source)
+        noexcept override {
+        if (!source) {
+            return E_INVALIDARG;
+        }
+        return E_BOUNDS;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetSourceCount(UINT* count) noexcept override {
+        if (!count) {
+            return E_INVALIDARG;
+        }
+        *count = 0;
+        return S_OK;
+    }
+
+    winrt::hstring Name() {
+        return name;
+    }
+
+    void Name(winrt::hstring value) {
+        name = value;
+    }
+
+    winrt::Windows::UI::Color Color{};
+
+   private:
+    winrt::hstring name = L"FloodEffect";
+};
+
+struct GaussianBlurEffect
+    : winrt::implements<GaussianBlurEffect,
+                        wge::IGraphicsEffect,
+                        wge::IGraphicsEffectSource,
+                        awge::IGraphicsEffectD2D1Interop> {
+    HRESULT STDMETHODCALLTYPE GetEffectId(GUID* id) noexcept override {
+        if (!id) {
+            return E_INVALIDARG;
+        }
+        *id = CLSID_D2D1GaussianBlur;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetNamedPropertyMapping(
+        LPCWSTR name,
+        UINT* index,
+        awge::GRAPHICS_EFFECT_PROPERTY_MAPPING* mapping) noexcept override {
+        if (!name || !index || !mapping) {
+            return E_INVALIDARG;
+        }
+
+        const std::wstring_view nameView(name);
+        if (nameView == L"BlurAmount") {
+            *index = D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION;
+            *mapping = awge::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
+            return S_OK;
+        }
+        if (nameView == L"Optimization") {
+            *index = D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION;
+            *mapping = awge::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
+            return S_OK;
+        }
+        if (nameView == L"BorderMode") {
+            *index = D2D1_GAUSSIANBLUR_PROP_BORDER_MODE;
+            *mapping = awge::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
+            return S_OK;
+        }
+
+        return E_INVALIDARG;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetPropertyCount(UINT* count) noexcept override {
+        if (!count) {
+            return E_INVALIDARG;
+        }
+        *count = 3;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetProperty(
+        UINT index,
+        winrt::impl::abi_t<wf::IPropertyValue>** value) noexcept override try {
+        if (!value) {
+            return E_INVALIDARG;
+        }
+
+        switch (index) {
+            case D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION:
+                *value = wf::PropertyValue::CreateSingle(BlurAmount)
+                             .as<winrt::impl::abi_t<wf::IPropertyValue>>()
+                             .detach();
+                break;
+            case D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION:
+                *value =
+                    wf::PropertyValue::CreateUInt32(
+                        static_cast<UINT32>(Optimization))
+                        .as<winrt::impl::abi_t<wf::IPropertyValue>>()
+                        .detach();
+                break;
+            case D2D1_GAUSSIANBLUR_PROP_BORDER_MODE:
+                *value = wf::PropertyValue::CreateUInt32(
+                             static_cast<UINT32>(BorderMode))
+                             .as<winrt::impl::abi_t<wf::IPropertyValue>>()
+                             .detach();
+                break;
+            default:
+                return E_BOUNDS;
+        }
+
+        return S_OK;
+    } catch (...) {
+        return winrt::to_hresult();
+    }
+
+    HRESULT STDMETHODCALLTYPE GetSource(UINT index,
+                                        awge::IGraphicsEffectSource** source)
+        noexcept override {
+        if (!source) {
+            return E_INVALIDARG;
+        }
+        if (index != 0) {
+            return E_BOUNDS;
+        }
+        winrt::copy_to_abi(Source, *reinterpret_cast<void**>(source));
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE GetSourceCount(UINT* count) noexcept override {
+        if (!count) {
+            return E_INVALIDARG;
+        }
+        *count = 1;
+        return S_OK;
+    }
+
+    winrt::hstring Name() {
+        return name;
+    }
+
+    void Name(winrt::hstring value) {
+        name = value;
+    }
+
+    wge::IGraphicsEffectSource Source{nullptr};
+    float BlurAmount = 3.0f;
+    MORPH_GAUSSIANBLUR_OPTIMIZATION Optimization =
+        MORPH_GAUSSIANBLUR_OPTIMIZATION_BALANCED;
+    D2D1_BORDER_MODE BorderMode = D2D1_BORDER_MODE_SOFT;
+
+   private:
+    winrt::hstring name = L"GaussianBlurEffect";
+};
+
+struct AdaptiveColorTriplet {
+    winrt::Windows::UI::Color left{};
+    winrt::Windows::UI::Color center{};
+    winrt::Windows::UI::Color right{};
+    uint64_t generation = 0;
+    HWND sourceWindow = nullptr;
+    HWND anchorWindow = nullptr;
+    std::array<winrt::Windows::UI::Color, 5> samples{};
+    winrt::Windows::UI::Color base{};
+};
+
+constexpr BYTE ClampColorChannel(double value) {
+    return static_cast<BYTE>(
+        value <= 0 ? 0 : value >= 255 ? 255 : value + 0.5);
+}
+
+static_assert(ClampColorChannel(-1) == 0);
+static_assert(ClampColorChannel(300) == 255);
+
+constexpr double AdaptiveLuminance(
+    winrt::Windows::UI::Color color) {
+    return 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
+}
+
+constexpr int ColorChannelRange(winrt::Windows::UI::Color color) {
+    return static_cast<int>(std::max({color.R, color.G, color.B})) -
+           static_cast<int>(std::min({color.R, color.G, color.B}));
+}
+
+constexpr winrt::Windows::UI::Color NormalizeLiveAdaptiveColor(
+    winrt::Windows::UI::Color color) {
+    double red = color.R;
+    double green = color.G;
+    double blue = color.B;
+    double luminance = AdaptiveLuminance(color);
+    if (luminance <= 4.0) {
+        return {0xFF, 0, 0, 0};
+    }
+
+    constexpr double kMaximumLuminance = 48.0;
+    double targetLuminance =
+        std::min(luminance, kMaximumLuminance);
+    double luminanceScale = targetLuminance / luminance;
+    red *= luminanceScale;
+    green *= luminanceScale;
+    blue *= luminanceScale;
+
+    luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    double maximum = std::max({red, green, blue});
+    double minimum = std::min({red, green, blue});
+    double range = maximum - minimum;
+    constexpr double kMaximumChannelRange = 96.0;
+    if (range > kMaximumChannelRange) {
+        double chromaScale = kMaximumChannelRange / range;
+        red = luminance + (red - luminance) * chromaScale;
+        green = luminance + (green - luminance) * chromaScale;
+        blue = luminance + (blue - luminance) * chromaScale;
+    }
+
+    return {
+        .A = 0xFF,
+        .R = ClampColorChannel(red),
+        .G = ClampColorChannel(green),
+        .B = ClampColorChannel(blue),
+    };
+}
+
+constexpr winrt::Windows::UI::Color ScaleLiveAdaptiveColor(
+    winrt::Windows::UI::Color color,
+    double scale) {
+    return {
+        .A = 0xFF,
+        .R = ClampColorChannel(color.R * scale),
+        .G = ClampColorChannel(color.G * scale),
+        .B = ClampColorChannel(color.B * scale),
+    };
+}
+
+constexpr AdaptiveColorTriplet BuildLiveAdaptiveTriplet(
+    const std::array<winrt::Windows::UI::Color, 5>& samples) {
+    uint64_t red = 0;
+    uint64_t green = 0;
+    uint64_t blue = 0;
+    uint64_t totalWeight = 0;
+    for (auto color : samples) {
+        int chroma = ColorChannelRange(color);
+        // Every region participates. Chroma can increase a region's
+        // influence, but never beyond twice the weight of a neutral region.
+        uint64_t weight =
+            64 + static_cast<uint64_t>(std::min(chroma, 64));
+        red += static_cast<uint64_t>(color.R) * weight;
+        green += static_cast<uint64_t>(color.G) * weight;
+        blue += static_cast<uint64_t>(color.B) * weight;
+        totalWeight += weight;
+    }
+
+    auto base = NormalizeLiveAdaptiveColor({
+        .A = 0xFF,
+        .R = static_cast<BYTE>(red / totalWeight),
+        .G = static_cast<BYTE>(green / totalWeight),
+        .B = static_cast<BYTE>(blue / totalWeight),
+    });
+    bool nearlyBlack = AdaptiveLuminance(base) <= 4.0;
+    auto edge = nearlyBlack ? winrt::Windows::UI::Color{0xFF, 0, 0, 0}
+                            : ScaleLiveAdaptiveColor(base, 0.78);
+    auto center =
+        nearlyBlack ? winrt::Windows::UI::Color{0xFF, 18, 18, 18}
+                    : base;
+    return {
+        .left = edge,
+        .center = center,
+        .right = edge,
+        .samples = samples,
+        .base = base,
+    };
+}
+
+constexpr std::array<winrt::Windows::UI::Color, 5>
+    kColorAmongWhiteAdaptiveSamples{
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0x50, 0x28},
+        winrt::Windows::UI::Color{0xFF, 0x28, 0x50, 0xFF},
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+    };
+constexpr auto kColorAmongWhiteAdaptiveGradient =
+    BuildLiveAdaptiveTriplet(kColorAmongWhiteAdaptiveSamples);
+static_assert(
+    static_cast<int>(std::max(
+        {kColorAmongWhiteAdaptiveGradient.center.R,
+         kColorAmongWhiteAdaptiveGradient.center.G,
+         kColorAmongWhiteAdaptiveGradient.center.B})) -
+        static_cast<int>(std::min(
+            {kColorAmongWhiteAdaptiveGradient.center.R,
+             kColorAmongWhiteAdaptiveGradient.center.G,
+             kColorAmongWhiteAdaptiveGradient.center.B})) >=
+    8);
+static_assert(kColorAmongWhiteAdaptiveGradient.center.R >
+              kColorAmongWhiteAdaptiveGradient.center.G);
+static_assert(kColorAmongWhiteAdaptiveGradient.center.B >
+              kColorAmongWhiteAdaptiveGradient.center.G);
+
+constexpr std::array<winrt::Windows::UI::Color, 5>
+    kSingleColorAmongNeutralAdaptiveSamples{
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0x28, 0x50},
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+    };
+constexpr auto kSingleColorAmongNeutralAdaptiveGradient =
+    BuildLiveAdaptiveTriplet(kSingleColorAmongNeutralAdaptiveSamples);
+static_assert(
+    ColorChannelRange(kSingleColorAmongNeutralAdaptiveGradient.center) <=
+    32);
+static_assert(kSingleColorAmongNeutralAdaptiveGradient.center.R >
+              kSingleColorAmongNeutralAdaptiveGradient.center.G);
+
+constexpr std::array<winrt::Windows::UI::Color, 5> kWhiteAdaptiveSamples{
+    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
+};
+constexpr auto kWhiteAdaptiveGradient =
+    BuildLiveAdaptiveTriplet(kWhiteAdaptiveSamples);
+static_assert(AdaptiveLuminance(kWhiteAdaptiveGradient.center) <= 56.0);
+
+constexpr bool SameRgb(winrt::Windows::UI::Color first,
+                       winrt::Windows::UI::Color second) {
+    return first.R == second.R && first.G == second.G &&
+           first.B == second.B;
+}
+
+constexpr double SmoothstepAdaptiveProgress(double linearProgress) {
+    double progress = std::clamp(linearProgress, 0.0, 1.0);
+    return progress * progress * (3.0 - 2.0 * progress);
+}
+
+constexpr winrt::Windows::UI::Color InterpolateAdaptiveColor(
+    winrt::Windows::UI::Color from,
+    winrt::Windows::UI::Color to,
+    double easedProgress) {
+    double progress = std::clamp(easedProgress, 0.0, 1.0);
+    return {
+        .A = 0xFF,
+        .R = ClampColorChannel(
+            from.R + (static_cast<double>(to.R) - from.R) * progress),
+        .G = ClampColorChannel(
+            from.G + (static_cast<double>(to.G) - from.G) * progress),
+        .B = ClampColorChannel(
+            from.B + (static_cast<double>(to.B) - from.B) * progress),
+    };
+}
+
+constexpr auto kInterpolationFrom =
+    winrt::Windows::UI::Color{0xFF, 0, 20, 40};
+constexpr auto kInterpolationTo =
+    winrt::Windows::UI::Color{0xFF, 100, 120, 140};
+static_assert(SameRgb(
+    InterpolateAdaptiveColor(kInterpolationFrom, kInterpolationTo,
+                             SmoothstepAdaptiveProgress(0.0)),
+    kInterpolationFrom));
+static_assert(SameRgb(
+    InterpolateAdaptiveColor(kInterpolationFrom, kInterpolationTo,
+                             SmoothstepAdaptiveProgress(1.0)),
+    kInterpolationTo));
+static_assert(SameRgb(
+    InterpolateAdaptiveColor(kInterpolationFrom, kInterpolationTo,
+                             SmoothstepAdaptiveProgress(0.5)),
+    winrt::Windows::UI::Color{0xFF, 50, 70, 90}));
+constexpr auto kRetargetStart =
+    InterpolateAdaptiveColor(kInterpolationFrom, kInterpolationTo,
+                             SmoothstepAdaptiveProgress(0.5));
+static_assert(SameRgb(
+    InterpolateAdaptiveColor(
+        kRetargetStart,
+        winrt::Windows::UI::Color{0xFF, 20, 40, 60},
+        SmoothstepAdaptiveProgress(0.0)),
+    kRetargetStart));
+static_assert(
+    InterpolateAdaptiveColor(kInterpolationFrom, kInterpolationTo,
+                             SmoothstepAdaptiveProgress(0.25))
+        .B <
+    InterpolateAdaptiveColor(kInterpolationFrom, kInterpolationTo,
+                             SmoothstepAdaptiveProgress(0.75))
+        .B);
+
+constexpr int AbsoluteDelta(int first, int second) {
+    return first >= second ? first - second : second - first;
+}
+
+constexpr double AbsoluteDelta(double first, double second) {
+    return first >= second ? first - second : second - first;
+}
+
+constexpr bool ShouldApplyAdaptiveColors(
+    const AdaptiveColorTriplet& previous,
+    const AdaptiveColorTriplet& next) {
+    int maximumChannelDelta = std::max(
+        {AbsoluteDelta(previous.center.R, next.center.R),
+         AbsoluteDelta(previous.center.G, next.center.G),
+         AbsoluteDelta(previous.center.B, next.center.B)});
+    double luminanceDelta =
+        AbsoluteDelta(AdaptiveLuminance(previous.center),
+                      AdaptiveLuminance(next.center));
+    return previous.sourceWindow != next.sourceWindow ||
+           maximumChannelDelta >= 8 || luminanceDelta >= 6.0;
+}
+
+constexpr std::array<winrt::Windows::UI::Color, 5> kBlackAdaptiveSamples{
+    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
+    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
+    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
+    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
+    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
+};
+constexpr auto kBlackAdaptiveGradient =
+    BuildLiveAdaptiveTriplet(kBlackAdaptiveSamples);
+constexpr std::array<winrt::Windows::UI::Color, 5>
+    kNearBlackPurpleAdaptiveSamples{
+        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
+        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
+        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
+        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
+        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
+    };
+constexpr auto kNearBlackPurpleAdaptiveGradient =
+    BuildLiveAdaptiveTriplet(kNearBlackPurpleAdaptiveSamples);
+static_assert(
+    AdaptiveLuminance(kNearBlackPurpleAdaptiveGradient.center) <= 8.0);
+static_assert(SameRgb(kBlackAdaptiveGradient.center,
+                      winrt::Windows::UI::Color{0xFF, 18, 18, 18}));
+static_assert(SameRgb(kBlackAdaptiveGradient.left,
+                      winrt::Windows::UI::Color{0xFF, 0, 0, 0}));
+static_assert(SameRgb(kWhiteAdaptiveGradient.left,
+                      kWhiteAdaptiveGradient.right));
+static_assert(ColorChannelRange(NormalizeLiveAdaptiveColor(
+                  winrt::Windows::UI::Color{0xFF, 0xFF, 0, 0})) <= 96);
+static_assert(!ShouldApplyAdaptiveColors(
+    AdaptiveColorTriplet{
+        .center = winrt::Windows::UI::Color{0xFF, 32, 32, 32}},
+    AdaptiveColorTriplet{
+        .center = winrt::Windows::UI::Color{0xFF, 39, 32, 32}}));
+static_assert(ShouldApplyAdaptiveColors(
+    AdaptiveColorTriplet{
+        .center = winrt::Windows::UI::Color{0xFF, 32, 32, 32}},
+    AdaptiveColorTriplet{
+        .center = winrt::Windows::UI::Color{0xFF, 40, 32, 32}}));
+
+winrt::Windows::UI::Color WithAlpha(winrt::Windows::UI::Color color,
+                                    double opacity) {
+    color.A = static_cast<BYTE>(
+        std::clamp(opacity, 0.0, 1.0) * 255.0 + 0.5);
+    return color;
+}
+
+constexpr winrt::Windows::UI::Color OpaqueColor(
+    winrt::Windows::UI::Color color) {
+    color.A = 0xFF;
+    return color;
+}
+
+class MorphingGlassBrush
+    : public wuxm::XamlCompositionBrushBaseT<MorphingGlassBrush> {
+   public:
+    MorphingGlassBrush(UIElement const& element,
+                       float blurAmount,
+                       winrt::Windows::UI::Color tint,
+                       bool adaptive = false,
+                       winrt::Windows::UI::Color initialAdaptiveColor = {},
+                       bool opaque = false)
+        : compositor(
+              wuxh::ElementCompositionPreview::GetElementVisual(element)
+                  .Compositor()),
+          blurAmount(blurAmount),
+          tint(tint),
+          adaptive(adaptive),
+          opaque(opaque) {
+        auto initial = OpaqueColor(initialAdaptiveColor);
+        adaptiveColors = {
+            .left = initial,
+            .center = initial,
+            .right = initial,
+        };
+        displayedColors = adaptiveColors;
+    }
+
+    void SetAdaptiveColors(const AdaptiveColorTriplet& colors) {
+        if (!adaptive || colors.generation < adaptiveColors.generation) {
+            return;
+        }
+        auto next = colors;
+        next.left = OpaqueColor(next.left);
+        next.center = OpaqueColor(next.center);
+        next.right = OpaqueColor(next.right);
+        if (!leftStop) {
+            adaptiveColors = next;
+            displayedColors = next;
+            return;
+        }
+
+        auto now = std::chrono::steady_clock::now();
+        if (adaptiveAnimationRunning) {
+            AdvanceAdaptiveAnimation(now);
+        }
+        auto from = displayedColors;
+        adaptiveColors = next;
+        RuntimeTrace(
+            L"Adaptive UI target foreground=%p anchor=%p "
+            L"generation=%llu stops="
+            L"%02X%02X%02X/%02X%02X%02X/%02X%02X%02X",
+            next.sourceWindow,
+            next.anchorWindow,
+            static_cast<unsigned long long>(next.generation),
+            next.left.R, next.left.G, next.left.B,
+            next.center.R, next.center.G, next.center.B,
+            next.right.R, next.right.G, next.right.B);
+        if (SameRgb(from.left, next.left) &&
+            SameRgb(from.center, next.center) &&
+            SameRgb(from.right, next.right)) {
+            ApplyDisplayedColors(next);
+            LogAdaptiveSettled(next);
+            return;
+        }
+
+        animationFrom = from;
+        animationStarted = now;
+        adaptiveAnimationRunning = true;
+        EnsureAdaptiveTimer();
+        ApplyAdaptiveAnimationFrame(0.0);
+        adaptiveAnimationTimer.Start();
+    }
+
+    void OnConnected() {
+        if (CompositionBrush()) {
+            return;
+        }
+
+        try {
+            CompositionBrush(CreateEffectBrush());
+            displayedColors = adaptiveColors;
+        } catch (winrt::hresult_error const& error) {
+            RuntimeTrace(
+                L"Composition brush connect fallback hr=%08X "
+                L"adaptive=%d opaque=%d message=%s",
+                static_cast<unsigned>(error.code().value), adaptive, opaque,
+                error.message().c_str());
+            CompositionBrush(
+                compositor.CreateColorBrush(opaque ? OpaqueColor(tint) : tint));
+        } catch (...) {
+            RuntimeTrace(
+                L"Composition brush connect fallback unknown "
+                L"adaptive=%d opaque=%d",
+                adaptive, opaque);
+            CompositionBrush(
+                compositor.CreateColorBrush(opaque ? OpaqueColor(tint) : tint));
+        }
+    }
+
+    void OnDisconnected() {
+        auto brush = CompositionBrush();
+        bool gradientIsCompositionBrush =
+            brush && gradientBrush &&
+            winrt::get_abi(brush) == winrt::get_abi(gradientBrush);
+        if (brush) {
+            brush.Close();
+            CompositionBrush(nullptr);
+        }
+        if (gradientBrush) {
+            if (!gradientIsCompositionBrush) {
+                gradientBrush.Close();
+            }
+            gradientBrush = nullptr;
+        }
+        leftStop = nullptr;
+        centerStop = nullptr;
+        rightStop = nullptr;
+        StopAdaptiveTimer(true);
+        displayedColors = adaptiveColors;
+        adaptiveAnimationRunning = false;
+    }
+
+   private:
+    void EnsureAdaptiveTimer() {
+        if (adaptiveAnimationTimer) {
+            return;
+        }
+        adaptiveAnimationTimer = DispatcherTimer();
+        adaptiveAnimationTimer.Interval(std::chrono::milliseconds(16));
+        auto weak = get_weak();
+        adaptiveAnimationTimerToken = adaptiveAnimationTimer.Tick(
+            [weak](auto const&, auto const&) {
+                if (auto self = weak.get()) {
+                    self->AdvanceAdaptiveAnimation(
+                        std::chrono::steady_clock::now());
+                }
+            });
+        adaptiveAnimationTimerRegistered = true;
+    }
+
+    void StopAdaptiveTimer(bool release) {
+        if (adaptiveAnimationTimer) {
+            adaptiveAnimationTimer.Stop();
+            if (release && adaptiveAnimationTimerRegistered) {
+                adaptiveAnimationTimer.Tick(adaptiveAnimationTimerToken);
+                adaptiveAnimationTimerRegistered = false;
+            }
+            if (release) {
+                adaptiveAnimationTimer = nullptr;
+            }
+        }
+    }
+
+    void ApplyDisplayedColors(const AdaptiveColorTriplet& colors) {
+        displayedColors = colors;
+        if (!leftStop || !centerStop || !rightStop) {
+            return;
+        }
+        leftStop.Color(colors.left);
+        centerStop.Color(colors.center);
+        rightStop.Color(colors.right);
+    }
+
+    void ApplyAdaptiveAnimationFrame(double easedProgress) {
+        auto current = adaptiveColors;
+        current.left = InterpolateAdaptiveColor(
+            animationFrom.left, adaptiveColors.left, easedProgress);
+        current.center = InterpolateAdaptiveColor(
+            animationFrom.center, adaptiveColors.center, easedProgress);
+        current.right = InterpolateAdaptiveColor(
+            animationFrom.right, adaptiveColors.right, easedProgress);
+        ApplyDisplayedColors(current);
+    }
+
+    void AdvanceAdaptiveAnimation(
+        std::chrono::steady_clock::time_point now) {
+        if (!adaptiveAnimationRunning) {
+            StopAdaptiveTimer(false);
+            return;
+        }
+        constexpr double kAnimationDurationMilliseconds = 420.0;
+        double elapsedMilliseconds =
+            std::chrono::duration<double, std::milli>(
+                now - animationStarted)
+                .count();
+        double linearProgress =
+            std::clamp(elapsedMilliseconds /
+                           kAnimationDurationMilliseconds,
+                       0.0, 1.0);
+        ApplyAdaptiveAnimationFrame(
+            SmoothstepAdaptiveProgress(linearProgress));
+        if (linearProgress >= 1.0) {
+            ApplyDisplayedColors(adaptiveColors);
+            adaptiveAnimationRunning = false;
+            StopAdaptiveTimer(false);
+            LogAdaptiveSettled(adaptiveColors);
+        }
+    }
+
+    void LogAdaptiveSettled(const AdaptiveColorTriplet& colors) {
+        RuntimeTrace(
+            L"Adaptive UI settled foreground=%p anchor=%p "
+            L"generation=%llu stops="
+            L"%02X%02X%02X/%02X%02X%02X/%02X%02X%02X",
+            colors.sourceWindow,
+            colors.anchorWindow,
+            static_cast<unsigned long long>(colors.generation),
+            colors.left.R, colors.left.G, colors.left.B,
+            colors.center.R, colors.center.G, colors.center.B,
+            colors.right.R, colors.right.G, colors.right.B);
+    }
+
+    wuc::CompositionBrush CreateEffectBrush() {
+        if (opaque) {
+            if (!adaptive) {
+                return compositor.CreateColorBrush(OpaqueColor(tint));
+            }
+            gradientBrush = compositor.CreateLinearGradientBrush();
+            gradientBrush.StartPoint({0.0f, 0.5f});
+            gradientBrush.EndPoint({1.0f, 0.5f});
+            leftStop =
+                compositor.CreateColorGradientStop(0.0f, adaptiveColors.left);
+            centerStop = compositor.CreateColorGradientStop(
+                0.5f, adaptiveColors.center);
+            rightStop =
+                compositor.CreateColorGradientStop(1.0f, adaptiveColors.right);
+            gradientBrush.ColorStops().Append(leftStop);
+            gradientBrush.ColorStops().Append(centerStop);
+            gradientBrush.ColorStops().Append(rightStop);
+            return gradientBrush;
+        }
+
+        auto backdropBrush = compositor.CreateBackdropBrush();
+
+        auto blurEffect = winrt::make_self<GaussianBlurEffect>();
+        blurEffect->Source = wuc::CompositionEffectSourceParameter(L"backdrop");
+        blurEffect->BlurAmount = blurAmount;
+        blurEffect->Name(L"BlurEffect");
+
+        auto floodEffect = winrt::make_self<FloodEffect>();
+        floodEffect->Color = tint;
+        floodEffect->Name(L"FloodEffect");
+
+        auto compositeEffect = winrt::make_self<CompositeEffect>();
+        compositeEffect->Mode = D2D1_COMPOSITE_MODE_SOURCE_OVER;
+        compositeEffect->Sources.push_back(*blurEffect);
+
+        if (adaptive) {
+            gradientBrush = compositor.CreateLinearGradientBrush();
+            gradientBrush.StartPoint({0.0f, 0.5f});
+            gradientBrush.EndPoint({1.0f, 0.5f});
+            leftStop =
+                compositor.CreateColorGradientStop(0.0f, adaptiveColors.left);
+            centerStop = compositor.CreateColorGradientStop(
+                0.5f, adaptiveColors.center);
+            rightStop =
+                compositor.CreateColorGradientStop(1.0f, adaptiveColors.right);
+            gradientBrush.ColorStops().Append(leftStop);
+            gradientBrush.ColorStops().Append(centerStop);
+            gradientBrush.ColorStops().Append(rightStop);
+            compositeEffect->Sources.push_back(
+                wuc::CompositionEffectSourceParameter(L"adaptiveGradient"));
+        }
+
+        compositeEffect->Sources.push_back(*floodEffect);
+
+        auto factory = compositor.CreateEffectFactory(*compositeEffect);
+        auto brush = factory.CreateBrush();
+        brush.SetSourceParameter(L"backdrop", backdropBrush);
+        if (adaptive) {
+            brush.SetSourceParameter(L"adaptiveGradient", gradientBrush);
+        }
+        return brush;
+    }
+
+    wuc::Compositor compositor{nullptr};
+    float blurAmount = 18.0f;
+    winrt::Windows::UI::Color tint{};
+    bool adaptive = false;
+    bool opaque = false;
+    AdaptiveColorTriplet adaptiveColors{};
+    AdaptiveColorTriplet displayedColors{};
+    AdaptiveColorTriplet animationFrom{};
+    std::chrono::steady_clock::time_point animationStarted{};
+    bool adaptiveAnimationRunning = false;
+    DispatcherTimer adaptiveAnimationTimer{nullptr};
+    winrt::event_token adaptiveAnimationTimerToken{};
+    bool adaptiveAnimationTimerRegistered = false;
+    wuc::CompositionLinearGradientBrush gradientBrush{nullptr};
+    wuc::CompositionColorGradientStop leftStop{nullptr};
+    wuc::CompositionColorGradientStop centerStop{nullptr};
+    wuc::CompositionColorGradientStop rightStop{nullptr};
+};
+
+struct CompositionGlassBrush {
+    wuxm::Brush brush{nullptr};
+    winrt::com_ptr<MorphingGlassBrush> controller;
+};
+
+CompositionGlassBrush MakeCompositionGlassBrush(
+    UIElement const& element,
+    winrt::Windows::UI::Color veilColor,
+    double veilOpacity,
+    int blurAmount,
+    bool adaptive,
+    winrt::Windows::UI::Color initialAdaptiveColor,
+    bool opaque = false) {
+    auto tint = opaque ? OpaqueColor(veilColor)
+                       : WithAlpha(veilColor, veilOpacity);
+    try {
+        auto controller = winrt::make_self<MorphingGlassBrush>(
+            element, static_cast<float>(blurAmount), tint, adaptive,
+            initialAdaptiveColor, opaque);
+        return {
+            .brush = controller.as<wuxm::Brush>(),
+            .controller = std::move(controller),
+        };
+    } catch (winrt::hresult_error const& error) {
+        RuntimeTrace(
+            L"Composition brush fallback hr=%08X adaptive=%d opaque=%d "
+            L"message=%s",
+            static_cast<unsigned>(error.code().value), adaptive, opaque,
+            error.message().c_str());
+        wuxm::SolidColorBrush fallback;
+        fallback.Color(tint);
+        return {.brush = fallback, .controller = nullptr};
+    } catch (...) {
+        RuntimeTrace(
+            L"Composition brush fallback unknown adaptive=%d opaque=%d",
+            adaptive, opaque);
+        wuxm::SolidColorBrush fallback;
+        fallback.Color(tint);
+        return {.brush = fallback, .controller = nullptr};
+    }
+}
+
+class FullBarGradientController
+    : public std::enable_shared_from_this<FullBarGradientController> {
+   public:
+    FullBarGradientController(wuxm::GradientStop const& leftStop,
+                              wuxm::GradientStop const& centerStop,
+                              wuxm::GradientStop const& rightStop,
+                              winrt::Windows::UI::Color initialColor)
+        : leftStop(leftStop),
+          centerStop(centerStop),
+          rightStop(rightStop) {
+        auto initial = OpaqueColor(initialColor);
+        adaptiveColors = {
+            .left = initial,
+            .center = initial,
+            .right = initial,
+        };
+        displayedColors = adaptiveColors;
+    }
+
+    void SetAdaptiveColors(const AdaptiveColorTriplet& colors) {
+        if (colors.generation < adaptiveColors.generation) {
+            return;
+        }
+
+        auto next = colors;
+        next.left = OpaqueColor(next.left);
+        next.center = OpaqueColor(next.center);
+        next.right = OpaqueColor(next.right);
+
+        auto now = std::chrono::steady_clock::now();
+        if (adaptiveAnimationRunning) {
+            AdvanceAdaptiveAnimation(now);
+        }
+        auto from = displayedColors;
+        adaptiveColors = next;
+        RuntimeTrace(
+            L"Adaptive UI target foreground=%p anchor=%p "
+            L"generation=%llu stops="
+            L"%02X%02X%02X/%02X%02X%02X/%02X%02X%02X",
+            next.sourceWindow,
+            next.anchorWindow,
+            static_cast<unsigned long long>(next.generation),
+            next.left.R, next.left.G, next.left.B,
+            next.center.R, next.center.G, next.center.B,
+            next.right.R, next.right.G, next.right.B);
+        if (SameRgb(from.left, next.left) &&
+            SameRgb(from.center, next.center) &&
+            SameRgb(from.right, next.right)) {
+            ApplyDisplayedColors(next);
+            LogAdaptiveSettled(next);
+            return;
+        }
+
+        animationFrom = from;
+        animationStarted = now;
+        adaptiveAnimationRunning = true;
+        EnsureAdaptiveTimer();
+        ApplyAdaptiveAnimationFrame(0.0);
+        adaptiveAnimationTimer.Start();
+    }
+
+   private:
+    void EnsureAdaptiveTimer() {
+        if (adaptiveAnimationTimer) {
+            return;
+        }
+
+        adaptiveAnimationTimer = DispatcherTimer();
+        adaptiveAnimationTimer.Interval(std::chrono::milliseconds(16));
+        std::weak_ptr<FullBarGradientController> weak = shared_from_this();
+        adaptiveAnimationTimerToken = adaptiveAnimationTimer.Tick(
+            [weak](auto const&, auto const&) {
+                if (auto self = weak.lock()) {
+                    self->AdvanceAdaptiveAnimation(
+                        std::chrono::steady_clock::now());
+                }
+            });
+        adaptiveAnimationTimerRegistered = true;
+    }
+
+    void StopAdaptiveTimer() {
+        if (adaptiveAnimationTimer) {
+            adaptiveAnimationTimer.Stop();
+        }
+    }
+
+    void ApplyDisplayedColors(const AdaptiveColorTriplet& colors) {
+        displayedColors = colors;
+        leftStop.Color(colors.left);
+        centerStop.Color(colors.center);
+        rightStop.Color(colors.right);
+    }
+
+    void ApplyAdaptiveAnimationFrame(double easedProgress) {
+        auto current = adaptiveColors;
+        current.left = InterpolateAdaptiveColor(
+            animationFrom.left, adaptiveColors.left, easedProgress);
+        current.center = InterpolateAdaptiveColor(
+            animationFrom.center, adaptiveColors.center, easedProgress);
+        current.right = InterpolateAdaptiveColor(
+            animationFrom.right, adaptiveColors.right, easedProgress);
+        ApplyDisplayedColors(current);
+    }
+
+    void AdvanceAdaptiveAnimation(
+        std::chrono::steady_clock::time_point now) {
+        if (!adaptiveAnimationRunning) {
+            StopAdaptiveTimer();
+            return;
+        }
+
+        constexpr double kAnimationDurationMilliseconds = 420.0;
+        double elapsedMilliseconds =
+            std::chrono::duration<double, std::milli>(
+                now - animationStarted)
+                .count();
+        double linearProgress =
+            std::clamp(elapsedMilliseconds /
+                           kAnimationDurationMilliseconds,
+                       0.0, 1.0);
+        ApplyAdaptiveAnimationFrame(
+            SmoothstepAdaptiveProgress(linearProgress));
+        if (linearProgress >= 1.0) {
+            ApplyDisplayedColors(adaptiveColors);
+            adaptiveAnimationRunning = false;
+            StopAdaptiveTimer();
+            LogAdaptiveSettled(adaptiveColors);
+        }
+    }
+
+    void LogAdaptiveSettled(const AdaptiveColorTriplet& colors) {
+        RuntimeTrace(
+            L"Adaptive UI settled foreground=%p anchor=%p "
+            L"generation=%llu stops="
+            L"%02X%02X%02X/%02X%02X%02X/%02X%02X%02X",
+            colors.sourceWindow,
+            colors.anchorWindow,
+            static_cast<unsigned long long>(colors.generation),
+            colors.left.R, colors.left.G, colors.left.B,
+            colors.center.R, colors.center.G, colors.center.B,
+            colors.right.R, colors.right.G, colors.right.B);
+    }
+
+    wuxm::GradientStop leftStop{nullptr};
+    wuxm::GradientStop centerStop{nullptr};
+    wuxm::GradientStop rightStop{nullptr};
+    AdaptiveColorTriplet adaptiveColors{};
+    AdaptiveColorTriplet displayedColors{};
+    AdaptiveColorTriplet animationFrom{};
+    std::chrono::steady_clock::time_point animationStarted{};
+    bool adaptiveAnimationRunning = false;
+    DispatcherTimer adaptiveAnimationTimer{nullptr};
+    winrt::event_token adaptiveAnimationTimerToken{};
+    bool adaptiveAnimationTimerRegistered = false;
+};
+
+struct FullBarBrush {
+    wuxm::Brush brush{nullptr};
+    std::shared_ptr<FullBarGradientController> controller;
+};
+
+FullBarBrush MakeFullBarBrush(winrt::Windows::UI::Color fallbackColor,
+                             bool adaptive) {
+    auto opaqueFallback = OpaqueColor(fallbackColor);
+    if (!adaptive) {
+        wuxm::SolidColorBrush brush;
+        brush.Color(opaqueFallback);
+        return {.brush = brush, .controller = nullptr};
+    }
+
+    wuxm::LinearGradientBrush brush;
+    brush.StartPoint({0.0, 0.5});
+    brush.EndPoint({1.0, 0.5});
+
+    wuxm::GradientStop left;
+    left.Color(opaqueFallback);
+    left.Offset(0.0);
+    brush.GradientStops().Append(left);
+
+    wuxm::GradientStop center;
+    center.Color(opaqueFallback);
+    center.Offset(0.5);
+    brush.GradientStops().Append(center);
+
+    wuxm::GradientStop right;
+    right.Color(opaqueFallback);
+    right.Offset(1.0);
+    brush.GradientStops().Append(right);
+
+    auto controller = std::make_shared<FullBarGradientController>(
+        left, center, right, opaqueFallback);
+    return {.brush = brush, .controller = std::move(controller)};
+}
+
+bool IsWindowCloaked(HWND hWnd) {
+    BOOL cloaked = FALSE;
+    return SUCCEEDED(DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, &cloaked,
+                                           sizeof(cloaked))) &&
+           cloaked;
+}
+
+std::atomic<HWND> g_primaryTaskbarWindow = nullptr;
+std::atomic<DWORD> g_primaryTaskbarThreadId = 0;
+
+bool IsPrimaryTaskbar(HWND hWnd) {
+    if (!hWnd || !IsWindow(hWnd)) {
+        return false;
+    }
+    DWORD processId = 0;
+    WCHAR className[32];
+    return GetWindowThreadProcessId(hWnd, &processId) &&
+           processId == GetCurrentProcessId() &&
+           GetClassName(hWnd, className, ARRAYSIZE(className)) &&
+           _wcsicmp(className, L"Shell_TrayWnd") == 0;
+}
+
+HWND FindPrimaryTaskbar() {
+    HWND cached =
+        g_primaryTaskbarWindow.load(std::memory_order_acquire);
+    if (IsPrimaryTaskbar(cached)) {
+        return cached;
+    }
+
+    HWND result = nullptr;
+    EnumWindows(
+        [](HWND hWnd, LPARAM param) -> BOOL {
+            DWORD processId = 0;
+            WCHAR className[32];
+            if (GetWindowThreadProcessId(hWnd, &processId) &&
+                processId == GetCurrentProcessId() &&
+                GetClassName(hWnd, className, ARRAYSIZE(className)) &&
+                _wcsicmp(className, L"Shell_TrayWnd") == 0) {
+                *reinterpret_cast<HWND*>(param) = hWnd;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&result));
+    g_primaryTaskbarThreadId.store(
+        result ? GetWindowThreadProcessId(result, nullptr) : 0,
+        std::memory_order_release);
+    g_primaryTaskbarWindow.store(result, std::memory_order_release);
+    return result;
+}
+
+bool IsTaskbarWindow(HWND hWnd) {
+    WCHAR className[64]{};
+    return GetClassName(hWnd, className, ARRAYSIZE(className)) &&
+           adaptive_taskbar_morph::IsAllowedTaskbarClassName(className);
+}
+
+bool IsAllowedTaskbarWindow(HWND hWnd) {
+    if (!hWnd || !IsWindow(hWnd)) {
+        return false;
+    }
+
+    DWORD processId = 0;
+    WCHAR className[64]{};
+    return GetWindowThreadProcessId(hWnd, &processId) &&
+           processId == GetCurrentProcessId() &&
+           GetClassName(hWnd, className, ARRAYSIZE(className)) &&
+           adaptive_taskbar_morph::IsAllowedTaskbarClassName(className);
+}
+
+std::wstring GetWindowProcessName(HWND hWnd) {
+    DWORD processId = 0;
+    if (!GetWindowThreadProcessId(hWnd, &processId) || !processId) {
+        return {};
+    }
+
+    HANDLE process =
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+    if (!process) {
+        return {};
+    }
+
+    WCHAR path[1024]{};
+    DWORD pathLength = ARRAYSIZE(path);
+    std::wstring processName;
+    if (QueryFullProcessImageName(process, 0, path, &pathLength)) {
+        const WCHAR* fileName = wcsrchr(path, L'\\');
+        processName = fileName ? fileName + 1 : path;
+    }
+    CloseHandle(process);
+    return processName;
+}
+
+bool ValidateWindowOperation(const wchar_t* operation,
+                             HWND hWnd,
+                             const wchar_t* value,
+                             const wchar_t* caller,
+                             const void* visual = nullptr) {
+    DWORD processId = 0;
+    GetWindowThreadProcessId(hWnd, &processId);
+    WCHAR className[64]{};
+    GetClassName(hWnd, className, ARRAYSIZE(className));
+    WCHAR title[256]{};
+    GetWindowText(hWnd, title, ARRAYSIZE(title));
+    std::wstring processName = GetWindowProcessName(hWnd);
+    bool primary =
+        adaptive_taskbar_morph::TaskbarClassNameEquals(
+            className, L"Shell_TrayWnd");
+    bool secondary =
+        adaptive_taskbar_morph::TaskbarClassNameEquals(
+            className, L"Shell_SecondaryTrayWnd");
+    bool expectedTaskbar = IsAllowedTaskbarWindow(hWnd);
+    LONG_PTR style = hWnd ? GetWindowLongPtr(hWnd, GWL_STYLE) : 0;
+    LONG_PTR extendedStyle =
+        hWnd ? GetWindowLongPtr(hWnd, GWL_EXSTYLE) : 0;
+
+    RuntimeTrace(
+        L"[TaskbarMorph] Operation=%s HWND=%p PID=%lu Process=%s "
+        L"Class=%s Title=%s IsZoomed=%d Style=0x%llX "
+        L"ExtendedStyle=0x%llX Shell_TrayWnd=%d "
+        L"Shell_SecondaryTrayWnd=%d ExpectedTaskbar=%d Visual=%p "
+        L"Value=%s Caller=%s",
+        operation ? operation : L"", hWnd, processId,
+        processName.empty() ? L"" : processName.c_str(), className, title,
+        hWnd ? IsZoomed(hWnd) : FALSE,
+        static_cast<unsigned long long>(style),
+        static_cast<unsigned long long>(extendedStyle), primary, secondary,
+        expectedTaskbar, visual, value ? value : L"",
+        caller ? caller : L"");
+
+    if (!expectedTaskbar) {
+        Wh_Log(
+            L"[TaskbarMorph] BLOCKED Operation=%s HWND=%p PID=%lu "
+            L"Process=%s Class=%s ExpectedTaskbar=false Caller=%s",
+            operation ? operation : L"", hWnd, processId,
+            processName.empty() ? L"" : processName.c_str(), className,
+            caller ? caller : L"");
+    }
+    return expectedTaskbar;
+}
+
+HWND GetTaskbarForMonitor(HMONITOR monitor) {
+    HWND primary = FindPrimaryTaskbar();
+    if (!primary) {
+        return nullptr;
+    }
+
+    if (reinterpret_cast<HMONITOR>(GetProp(primary, L"TaskbarMonitor")) ==
+        monitor) {
+        return primary;
+    }
+
+    struct Params {
+        HMONITOR monitor;
+        HWND result;
+    } params{monitor, nullptr};
+
+    DWORD threadId = GetWindowThreadProcessId(primary, nullptr);
+    EnumThreadWindows(
+        threadId,
+        [](HWND hWnd, LPARAM param) -> BOOL {
+            auto* params = reinterpret_cast<Params*>(param);
+            WCHAR className[32];
+            if (GetClassName(hWnd, className, ARRAYSIZE(className)) &&
+                _wcsicmp(className, L"Shell_SecondaryTrayWnd") == 0 &&
+                reinterpret_cast<HMONITOR>(
+                    GetProp(hWnd, L"TaskbarMonitor")) == params->monitor) {
+                params->result = hWnd;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&params));
+    return params.result;
+}
+
+std::wstring GetWindowAppId(HWND hWnd) {
+    constexpr winrt::guid CLSID_StartMenuCacheAndAppResolver{
+        0x660b90c8,
+        0x73a9,
+        0x4b58,
+        {0x8c, 0xae, 0x35, 0x5b, 0x7f, 0x55, 0x34, 0x1b}};
+    constexpr winrt::guid IID_IAppResolver_8{
+        0xde25675a,
+        0x72de,
+        0x44b4,
+        {0x93, 0x73, 0x05, 0x17, 0x04, 0x50, 0xc1, 0x40}};
+
+    struct IAppResolver_8 : IUnknown {
+        virtual HRESULT STDMETHODCALLTYPE GetAppIDForShortcut() = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetAppIDForShortcutObject() = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetAppIDForWindow(
+            HWND, WCHAR**, void*, void*, void*) = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetAppIDForProcess(
+            DWORD, WCHAR**, void*, void*, void*) = 0;
+    };
+
+    CO_MTA_USAGE_COOKIE cookie;
+    bool mtaUsage = SUCCEEDED(CoIncrementMTAUsage(&cookie));
+    std::wstring result;
+    winrt::com_ptr<IAppResolver_8> resolver;
+    if (SUCCEEDED(CoCreateInstance(
+            CLSID_StartMenuCacheAndAppResolver, nullptr,
+            CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER, IID_IAppResolver_8,
+            resolver.put_void()))) {
+        WCHAR* appId = nullptr;
+        if (SUCCEEDED(resolver->GetAppIDForWindow(hWnd, &appId, nullptr,
+                                                  nullptr, nullptr)) &&
+            appId) {
+            result = appId;
+            CoTaskMemFree(appId);
+        }
+    }
+    resolver = nullptr;
+    if (mtaUsage) {
+        CoDecrementMTAUsage(cookie);
+    }
+    return result;
+}
+
+bool IsWindowExcluded(HWND hWnd, const Settings& settings) {
+    if (settings.excludedPrograms.empty()) {
+        return false;
+    }
+
+    DWORD processId = 0;
+    GetWindowThreadProcessId(hWnd, &processId);
+    HANDLE process =
+        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+    std::wstring path;
+    if (process) {
+        WCHAR buffer[MAX_PATH];
+        DWORD size = ARRAYSIZE(buffer);
+        if (QueryFullProcessImageName(process, 0, buffer, &size)) {
+            path.assign(buffer, size);
+        }
+        CloseHandle(process);
+    }
+
+    path = Uppercase(std::move(path));
+    if (!path.empty() && settings.excludedPrograms.contains(path)) {
+        return true;
+    }
+    size_t slash = path.find_last_of(L'\\');
+    if (slash != std::wstring::npos &&
+        settings.excludedPrograms.contains(path.substr(slash + 1))) {
+        return true;
+    }
+
+    std::wstring appId = Uppercase(GetWindowAppId(hWnd));
+    return !appId.empty() && settings.excludedPrograms.contains(appId);
+}
+
+bool IsWindowExcluded(HWND hWnd) {
+    return IsWindowExcluded(hWnd, GetSettingsSnapshot());
+}
+
+bool IsWindowCandidate(HWND hWnd, const Settings& settings) {
+    HWND primaryTaskbar = FindPrimaryTaskbar();
+    DWORD taskbarThread = primaryTaskbar
+                              ? g_primaryTaskbarThreadId.load(
+                                    std::memory_order_acquire)
+                              : 0;
+    if (primaryTaskbar && !taskbarThread) {
+        taskbarThread = GetWindowThreadProcessId(primaryTaskbar, nullptr);
+        g_primaryTaskbarThreadId.store(
+            taskbarThread, std::memory_order_release);
+    }
+    DWORD processId = 0;
+    if (GetWindowThreadProcessId(hWnd, &processId) == taskbarThread ||
+        !IsWindowVisible(hWnd) || IsWindowCloaked(hWnd) || IsIconic(hWnd) ||
+        (GetWindowLong(hWnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) ||
+        hWnd == GetShellWindow() || GetProp(hWnd, L"DesktopWindow")) {
+        return false;
+    }
+
+    HWND parent = GetAncestor(hWnd, GA_PARENT);
+    if (parent && parent != GetDesktopWindow()) {
+        return false;
+    }
+
+    WCHAR className[64];
+    if (GetClassName(hWnd, className, ARRAYSIZE(className)) &&
+        _wcsicmp(className, L"LivePreview") == 0) {
+        return false;
+    }
+    return !IsWindowExcluded(hWnd, settings);
+}
+
+bool IsWindowCandidate(HWND hWnd) {
+    return IsWindowCandidate(hWnd, GetSettingsSnapshot());
+}
+
+bool IsWindowFullscreen(HWND hWnd, HMONITOR monitor) {
+    if (!monitor) {
+        return false;
+    }
+    MONITORINFO monitorInfo{};
+    monitorInfo.cbSize = sizeof(monitorInfo);
+    RECT bounds{};
+    return GetMonitorInfo(monitor, &monitorInfo) &&
+           SUCCEEDED(DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS,
+                                           &bounds, sizeof(bounds))) &&
+           EqualRect(&bounds, &monitorInfo.rcMonitor);
+}
+
+std::optional<bool> GetWindowTrackingState(
+    HWND hWnd,
+    HMONITOR monitor,
+    const Settings& settings) {
+    if (!monitor || !IsWindowCandidate(hWnd, settings)) {
+        return std::nullopt;
+    }
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (GetWindowPlacement(hWnd, &placement) &&
+        placement.showCmd == SW_SHOWMAXIMIZED) {
+        return true;
+    }
+    if (!IsWindowFullscreen(hWnd, monitor)) {
+        return false;
+    }
+    return settings.treatFullscreenAsMaximized
+               ? std::optional<bool>(true)
+               : std::nullopt;
+}
+
+bool IsWindowMaximized(HWND hWnd,
+                       HMONITOR monitor,
+                       const Settings& settings) {
+    auto trackingState = GetWindowTrackingState(hWnd, monitor, settings);
+    return trackingState && *trackingState;
+}
+
+bool IsWindowMaximized(HWND hWnd, HMONITOR monitor) {
+    return IsWindowMaximized(hWnd, monitor, GetSettingsSnapshot());
+}
+
+class MonitorState {
+   public:
+    struct Change {
+        HMONITOR monitor;
+        adaptive_taskbar_morph::Scene scene;
+    };
+
+    struct SampleTarget {
+        HMONITOR monitor;
+        HWND window;
+        HWND anchorWindow;
+    };
+
+    std::vector<Change> Update(HWND hWnd,
+                               bool tracked,
+                               bool maximized,
+                               HMONITOR monitor) {
+        std::lock_guard lock(m_mutex);
+        std::unordered_set<HMONITOR> affected;
+        std::unordered_map<HMONITOR, adaptive_taskbar_morph::Scene> before;
+        auto remember = [&](HMONITOR affectedMonitor) {
+            if (affectedMonitor && affected.insert(affectedMonitor).second) {
+                before[affectedMonitor] = SceneLocked(affectedMonitor);
+            }
+        };
+
+        auto oldIt = m_windows.find(hWnd);
+        if (oldIt != m_windows.end()) {
+            remember(oldIt->second.monitor);
+            RemoveWindowLocked(hWnd, oldIt->second);
+            m_windows.erase(oldIt);
+        }
+
+        if (tracked && monitor) {
+            remember(monitor);
+            WindowRecord record{monitor, maximized};
+            m_windows[hWnd] = record;
+            auto& monitorWindows = m_perMonitor[monitor];
+            monitorWindows.all.insert(hWnd);
+            if (maximized) {
+                monitorWindows.maximized.insert(hWnd);
+            }
+            if (GetForegroundWindow() == hWnd) {
+                m_recentWindow[monitor] = hWnd;
+            }
+        }
+
+        std::vector<Change> changes;
+        changes.reserve(affected.size());
+        for (HMONITOR affectedMonitor : affected) {
+            auto after = SceneLocked(affectedMonitor);
+            if (before[affectedMonitor] != after) {
+                changes.push_back({affectedMonitor, after});
+            }
+        }
+        return changes;
+    }
+
+    std::vector<Change> Remove(HWND hWnd) {
+        return Update(hWnd, false, false, nullptr);
+    }
+
+    bool HasMaximized(HMONITOR monitor) {
+        std::lock_guard lock(m_mutex);
+        auto it = m_perMonitor.find(monitor);
+        return it != m_perMonitor.end() && !it->second.maximized.empty();
+    }
+
+    adaptive_taskbar_morph::Scene GetScene(HMONITOR monitor) {
+        std::lock_guard lock(m_mutex);
+        return SceneLocked(monitor);
+    }
+
+    bool IsTracked(HWND hWnd) {
+        std::lock_guard lock(m_mutex);
+        return m_windows.contains(hWnd);
+    }
+
+    void MarkForeground(HWND hWnd) {
+        std::lock_guard lock(m_mutex);
+        auto it = m_windows.find(hWnd);
+        if (it != m_windows.end()) {
+            m_recentWindow[it->second.monitor] = hWnd;
+        }
+    }
+
+    std::optional<SampleTarget> GetSampleTarget(
+        HWND foregroundWindow,
+        HMONITOR monitor) {
+        std::lock_guard lock(m_mutex);
+        auto it = m_perMonitor.find(monitor);
+        if (it == m_perMonitor.end() || it->second.all.empty()) {
+            return std::nullopt;
+        }
+
+        HWND anchorWindow = nullptr;
+        for (HWND zOrderWindow = GetTopWindow(nullptr); zOrderWindow;
+             zOrderWindow = GetWindow(zOrderWindow, GW_HWNDNEXT)) {
+            if (it->second.all.contains(zOrderWindow)) {
+                anchorWindow = zOrderWindow;
+                break;
+            }
+        }
+        if (!anchorWindow) {
+            anchorWindow = *it->second.all.begin();
+        }
+        return SampleTarget{monitor, foregroundWindow, anchorWindow};
+    }
+
+    bool HasVisibleTrackedWindow() {
+        std::lock_guard lock(m_mutex);
+        for (const auto& [window, record] : m_windows) {
+            (void)record;
+            if (IsWindow(window) && IsWindowVisible(window) &&
+                !IsIconic(window) && !IsWindowCloaked(window)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void Clear() {
+        std::lock_guard lock(m_mutex);
+        m_windows.clear();
+        m_perMonitor.clear();
+        m_recentWindow.clear();
+    }
+
+   private:
+    struct WindowRecord {
+        HMONITOR monitor;
+        bool maximized;
+    };
+
+    struct MonitorWindows {
+        std::unordered_set<HWND> all;
+        std::unordered_set<HWND> maximized;
+    };
+
+    adaptive_taskbar_morph::Scene SceneLocked(HMONITOR monitor) const {
+        auto it = m_perMonitor.find(monitor);
+        bool hasWindowed =
+            it != m_perMonitor.end() && !it->second.all.empty();
+        bool hasMaximized =
+            it != m_perMonitor.end() && !it->second.maximized.empty();
+        return adaptive_taskbar_morph::ResolveScene(
+            hasWindowed, hasMaximized, false);
+    }
+
+    void RemoveWindowLocked(HWND hWnd, const WindowRecord& record) {
+        auto monitorIt = m_perMonitor.find(record.monitor);
+        if (monitorIt != m_perMonitor.end()) {
+            monitorIt->second.all.erase(hWnd);
+            monitorIt->second.maximized.erase(hWnd);
+            if (monitorIt->second.all.empty()) {
+                m_perMonitor.erase(monitorIt);
+            }
+        }
+        if (m_recentWindow[record.monitor] == hWnd) {
+            ChooseFallbackLocked(record.monitor);
+        }
+    }
+
+    void ChooseFallbackLocked(HMONITOR monitor) {
+        auto it = m_perMonitor.find(monitor);
+        if (it == m_perMonitor.end() || it->second.all.empty()) {
+            m_recentWindow.erase(monitor);
+        } else {
+            m_recentWindow[monitor] = *it->second.all.begin();
+        }
+    }
+
+    std::mutex m_mutex;
+    std::unordered_map<HWND, WindowRecord> m_windows;
+    std::unordered_map<HMONITOR, MonitorWindows> m_perMonitor;
+    std::unordered_map<HMONITOR, HWND> m_recentWindow;
+};
+
+MonitorState g_monitorState;
+constexpr unsigned kSpecialViewMultitasking = 1u << 0;
+constexpr unsigned kSpecialViewPeek = 1u << 1;
+constexpr unsigned kSpecialViewDesktop = 1u << 2;
+std::atomic<unsigned> g_specialViewReasons = 0;
+
+bool IsSpecialViewActive() {
+    return g_specialViewReasons.load(std::memory_order_acquire) != 0;
+}
+
+adaptive_taskbar_morph::SceneMode GetSceneModeSetting(
+    const Settings& settings,
+    adaptive_taskbar_morph::Scene scene) {
+    using adaptive_taskbar_morph::Scene;
+    switch (scene) {
+        case Scene::Desktop:
+            return settings.desktopMode;
+        case Scene::Windowed:
+            return settings.windowedMode;
+        case Scene::Maximized:
+            return settings.maximizedMode;
+    }
+    return adaptive_taskbar_morph::SceneMode::UsePreset;
+}
+
+adaptive_taskbar_morph::Scene GetEffectiveScene(HMONITOR monitor) {
+    if (IsSpecialViewActive()) {
+        return adaptive_taskbar_morph::Scene::Desktop;
+    }
+    return g_monitorState.GetScene(monitor);
+}
+
+adaptive_taskbar_morph::VisualMode GetVisualMode(
+    HMONITOR monitor,
+    const Settings& settings) {
+    auto scene = GetEffectiveScene(monitor);
+    return adaptive_taskbar_morph::ResolveVisualMode(
+        settings.preset, scene, GetSceneModeSetting(settings, scene));
+}
+
+bool UsesAdaptiveFullBar(HMONITOR monitor, const Settings& settings) {
+    return settings.adaptiveColor &&
+           GetVisualMode(monitor, settings) ==
+               adaptive_taskbar_morph::VisualMode::FullBar;
+}
+
+struct TaskbarVisualState {
+    HMONITOR monitor = nullptr;
+    HWND taskbarWnd = nullptr;
+    winrt::weak_ref<wuxc::Grid> rootGrid;
+    winrt::weak_ref<wuxc::Grid> trayGrid;
+    winrt::weak_ref<FrameworkElement> taskbarRepeater;
+    winrt::weak_ref<wuxc::Border> desktopPill;
+    winrt::weak_ref<wuxc::Canvas> trayPillLayer;
+    winrt::weak_ref<wuxc::Border> trayPill;
+    winrt::weak_ref<wuxc::Control> fullBackgroundControl;
+    winrt::weak_ref<wuxs::Rectangle> fullBackground;
+    wuxs::Rectangle customFullBackground{nullptr};
+    winrt::weak_ref<wuxc::Grid> fullBackgroundParent;
+    winrt::weak_ref<wuxs::Rectangle> fullBackgroundStroke;
+    wuxm::Brush originalRootBackground{nullptr};
+    wuxm::Brush originalRootBorder{nullptr};
+    Thickness originalRootMargin{};
+    CornerRadius originalRootRadius{};
+    Thickness originalRootBorderThickness{};
+    wuxm::Brush originalTrayBackground{nullptr};
+    wuxm::Brush originalTrayBorder{nullptr};
+    Thickness originalTrayMargin{};
+    CornerRadius originalTrayRadius{};
+    Thickness originalTrayBorderThickness{};
+    Thickness originalFullControlMargin{};
+    CornerRadius originalFullControlRadius{};
+    bool fullControlStateCaptured = false;
+    wuxm::Brush originalFullFill{nullptr};
+    Visibility originalFullVisibility = Visibility::Visible;
+    double originalFullOpacity = 1;
+    Thickness originalFullMargin{};
+    double originalFullRadiusX = 0;
+    double originalFullRadiusY = 0;
+    wuxm::Brush originalFullParentBackground{nullptr};
+    Thickness originalFullParentMargin{};
+    CornerRadius originalFullParentRadius{};
+    double originalFullStrokeOpacity = 1;
+    wuxm::Brush rootBrush{nullptr};
+    wuxm::Brush rootBorderBrush{nullptr};
+    wuxm::Brush trayBrush{nullptr};
+    wuxm::Brush trayBorderBrush{nullptr};
+    wuxm::Brush fullBrush{nullptr};
+    winrt::com_ptr<MorphingGlassBrush> rootBrushController;
+    winrt::com_ptr<MorphingGlassBrush> trayBrushController;
+    std::shared_ptr<FullBarGradientController> fullBrushController;
+    wuxa::Storyboard storyboard{nullptr};
+    wuxa::Storyboard desktopGeometryStoryboard{nullptr};
+    wuxm::TranslateTransform desktopPillTransform{nullptr};
+    winrt::event_token desktopLayoutUpdatedToken{};
+    winrt::event_token desktopElementPreparedToken{};
+    winrt::event_token desktopElementClearingToken{};
+    winrt::event_token trayLayoutUpdatedToken{};
+    std::unordered_map<void*, winrt::weak_ref<FrameworkElement>>
+        desktopActiveElements;
+    double desktopPillLeft = 0;
+    double desktopPillWidth = 0;
+    int desktopVisibleItemCount = -1;
+    bool desktopLayoutUpdatedRegistered = false;
+    bool desktopElementPreparedRegistered = false;
+    bool desktopElementClearingRegistered = false;
+    bool desktopGeometryUpdatePending = false;
+    bool desktopPillGeometryValid = false;
+    double trayPillLeft = 0;
+    double trayPillWidth = 0;
+    double trayPillHeight = 0;
+    bool trayLayoutUpdatedRegistered = false;
+    bool trayGeometryUpdatePending = false;
+    bool trayPillGeometryValid = false;
+    bool nativeFallbackActive = false;
+    adaptive_taskbar_morph::VisualMode appliedMode =
+        adaptive_taskbar_morph::VisualMode::Capsules;
+};
+
+std::mutex g_visualsMutex;
+std::vector<std::shared_ptr<TaskbarVisualState>> g_visuals;
+
+bool EnsureAllowedTaskbarTarget(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    const wchar_t* operation,
+    const wchar_t* value,
+    const wchar_t* caller,
+    const void* visual = nullptr) {
+    if (!state) {
+        return false;
+    }
+    if (!IsAllowedTaskbarWindow(state->taskbarWnd)) {
+        HWND refreshed = GetTaskbarForMonitor(state->monitor);
+        if (IsAllowedTaskbarWindow(refreshed)) {
+            RuntimeTrace(
+                L"[TaskbarMorph] RefreshedTaskbarHWND Old=%p New=%p "
+                L"Monitor=%p Caller=%s",
+                state->taskbarWnd, refreshed, state->monitor,
+                caller ? caller : L"");
+            state->taskbarWnd = refreshed;
+        }
+    }
+    return ValidateWindowOperation(operation, state->taskbarWnd, value,
+                                   caller, visual);
+}
+
+struct BottomCaptureBuffer {
+    HDC memoryDc = CreateCompatibleDC(nullptr);
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ originalBitmap = nullptr;
+    void* bits = nullptr;
+    int width = 0;
+    int height = 0;
+
+    bool Ensure(int requestedWidth, int requestedHeight) {
+        if (bitmap && width == requestedWidth &&
+            height == requestedHeight) {
+            return true;
+        }
+        if (bitmap) {
+            SelectObject(memoryDc, originalBitmap);
+            DeleteObject(bitmap);
+            bitmap = nullptr;
+            bits = nullptr;
+        }
+        if (!memoryDc) {
+            return false;
+        }
+        BITMAPINFO bitmapInfo{};
+        bitmapInfo.bmiHeader.biSize = sizeof(bitmapInfo.bmiHeader);
+        bitmapInfo.bmiHeader.biWidth = requestedWidth;
+        bitmapInfo.bmiHeader.biHeight = -requestedHeight;
+        bitmapInfo.bmiHeader.biPlanes = 1;
+        bitmapInfo.bmiHeader.biBitCount = 32;
+        bitmapInfo.bmiHeader.biCompression = BI_RGB;
+        bitmap = CreateDIBSection(nullptr, &bitmapInfo, DIB_RGB_COLORS,
+                                  &bits, nullptr, 0);
+        if (!bitmap || !bits) {
+            if (bitmap) DeleteObject(bitmap);
+            bitmap = nullptr;
+            bits = nullptr;
+            return false;
+        }
+        HGDIOBJ previous = SelectObject(memoryDc, bitmap);
+        if (!originalBitmap) {
+            originalBitmap = previous;
+        }
+        width = requestedWidth;
+        height = requestedHeight;
+        return true;
+    }
+
+    ~BottomCaptureBuffer() {
+        if (bitmap) {
+            SelectObject(memoryDc, originalBitmap);
+            DeleteObject(bitmap);
+        }
+        if (memoryDc) {
+            DeleteDC(memoryDc);
+        }
+    }
+};
+
+std::optional<std::array<winrt::Windows::UI::Color, 5>>
+CaptureBottomSamples(
+    const RECT& sourceRect,
+    int baseY) {
+    constexpr int kCaptureHeight = 72;
+    int width = sourceRect.right - sourceRect.left;
+    int captureTop =
+        std::max<int>(sourceRect.top, baseY - (kCaptureHeight - 1));
+    int height = baseY - captureTop + 1;
+    if (width <= 0 || height <= 0) {
+        return std::nullopt;
+    }
+    int patchWidth = std::min(49, width);
+
+    HDC screenDc = GetDC(nullptr);
+    if (!screenDc) {
+        return std::nullopt;
+    }
+    thread_local BottomCaptureBuffer captureBuffer;
+    bool bufferReady = captureBuffer.Ensure(width, height);
+    bool captured =
+        bufferReady &&
+        BitBlt(captureBuffer.memoryDc, 0, 0, width, height, screenDc,
+               sourceRect.left, captureTop, SRCCOPY | CAPTUREBLT);
+
+    std::array<winrt::Windows::UI::Color, 5> samples{};
+    if (captured) {
+        auto pixels =
+            static_cast<const uint32_t*>(captureBuffer.bits);
+        for (size_t index = 0; index < samples.size(); index++) {
+            int centerX =
+                width * (static_cast<int>(index) * 2 + 1) / 10;
+            int sourceX = std::clamp(
+                centerX - patchWidth / 2, 0, width - patchWidth);
+            uint64_t red = 0;
+            uint64_t green = 0;
+            uint64_t blue = 0;
+            uint64_t totalWeight = 0;
+            for (int y = 0; y < height; y++) {
+                // Keep the entire nearby scene visible while giving the
+                // pixels closest to the taskbar a modest extra influence.
+                uint64_t pixelWeight = y * 2 >= height ? 3 : 2;
+                for (int x = 0; x < patchWidth; x++) {
+                    uint32_t pixel =
+                        pixels[y * width + sourceX + x];
+                    blue += (pixel & 0xFF) * pixelWeight;
+                    green += ((pixel >> 8) & 0xFF) * pixelWeight;
+                    red += ((pixel >> 16) & 0xFF) * pixelWeight;
+                    totalWeight += pixelWeight;
+                }
+            }
+            samples[index] = {
+                .A = 0xFF,
+                .R = static_cast<BYTE>(red / totalWeight),
+                .G = static_cast<BYTE>(green / totalWeight),
+                .B = static_cast<BYTE>(blue / totalWeight),
+            };
+        }
+    }
+
+    ReleaseDC(nullptr, screenDc);
+    return captured
+               ? std::optional<std::array<winrt::Windows::UI::Color, 5>>(
+                     samples)
+               : std::nullopt;
+}
+
+std::optional<AdaptiveColorTriplet> SampleAdaptiveColors(
+    const MonitorState::SampleTarget& target,
+    const Settings& settings) {
+    if (!target.monitor || !target.window || !target.anchorWindow ||
+        GetForegroundWindow() != target.window ||
+        !IsWindow(target.window) ||
+        !IsWindowCandidate(target.window, settings) ||
+        MonitorFromWindow(target.window, MONITOR_DEFAULTTONEAREST) !=
+            target.monitor ||
+        !IsWindow(target.anchorWindow) ||
+        !IsWindowCandidate(target.anchorWindow, settings)) {
+        return std::nullopt;
+    }
+
+    RECT sourceRect{};
+    RECT taskbarRect{};
+    MONITORINFO monitorInfo{};
+    monitorInfo.cbSize = sizeof(monitorInfo);
+    HWND taskbarWnd = GetTaskbarForMonitor(target.monitor);
+    if (!GetMonitorInfo(target.monitor, &monitorInfo) || !taskbarWnd ||
+        !GetWindowRect(taskbarWnd, &taskbarRect) ||
+        monitorInfo.rcMonitor.right <= monitorInfo.rcMonitor.left ||
+        monitorInfo.rcMonitor.bottom <= monitorInfo.rcMonitor.top) {
+        return std::nullopt;
+    }
+    sourceRect = monitorInfo.rcMonitor;
+
+    int sampleY =
+        std::min(sourceRect.bottom, taskbarRect.top) - 4;
+    if (sampleY < sourceRect.top) {
+        return std::nullopt;
+    }
+
+    auto samples =
+        CaptureBottomSamples(sourceRect, sampleY);
+    if (!samples) {
+        return std::nullopt;
+    }
+
+    auto colors = BuildLiveAdaptiveTriplet(*samples);
+    auto blend = [&](winrt::Windows::UI::Color color) {
+        return InterpolateAdaptiveColor(
+            settings.maximizedTintColor, color, settings.adaptiveStrength);
+    };
+    colors.left = blend(colors.left);
+    colors.center = blend(colors.center);
+    colors.right = blend(colors.right);
+    colors.base = blend(colors.base);
+    colors.sourceWindow = target.window;
+    colors.anchorWindow = target.anchorWindow;
+    return colors;
+}
+
+std::mutex g_adaptiveColorsMutex;
+std::unordered_map<HMONITOR, AdaptiveColorTriplet> g_latestAdaptiveColors;
+
+std::optional<AdaptiveColorTriplet> GetLatestAdaptiveColors(
+    HMONITOR monitor) {
+    std::lock_guard lock(g_adaptiveColorsMutex);
+    auto it = g_latestAdaptiveColors.find(monitor);
+    return it == g_latestAdaptiveColors.end()
+               ? std::nullopt
+               : std::optional<AdaptiveColorTriplet>(it->second);
+}
+
+void PostAdaptiveColors(HMONITOR monitor,
+                        const AdaptiveColorTriplet& colors) {
+    {
+        std::lock_guard lock(g_adaptiveColorsMutex);
+        g_latestAdaptiveColors[monitor] = colors;
+    }
+    std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
+    {
+        std::lock_guard lock(g_visualsMutex);
+        visuals = g_visuals;
+    }
+    for (auto& state : visuals) {
+        if (state->monitor != monitor) {
+            continue;
+        }
+        RuntimeTrace(
+            L"Adaptive UI queue monitor=%p controller=%d generation=%llu",
+            monitor, !!state->fullBrushController,
+            static_cast<unsigned long long>(colors.generation));
+        if (auto root = state->rootGrid.get()) {
+            std::weak_ptr<TaskbarVisualState> weak = state;
+            root.Dispatcher().RunAsync(
+                winrt::Windows::UI::Core::CoreDispatcherPriority::Low,
+                [weak, colors]() {
+                    auto state = weak.lock();
+                    RuntimeTrace(
+                        L"Adaptive UI dispatch state=%d unloading=%d "
+                        L"controller=%d generation=%llu",
+                        !!state, g_unloading.load(),
+                        !!(state && state->fullBrushController),
+                        static_cast<unsigned long long>(colors.generation));
+                    if (state && !g_unloading &&
+                        state->fullBrushController) {
+                        state->fullBrushController->SetAdaptiveColors(colors);
+                    }
+                });
+        } else {
+            RuntimeTrace(
+                L"Adaptive UI queue skipped: root missing generation=%llu",
+                static_cast<unsigned long long>(colors.generation));
+        }
+    }
+}
+
+std::atomic<HANDLE> g_snapshotThread = nullptr;
+HANDLE g_snapshotStopEvent = nullptr;
+HANDLE g_snapshotRequestEvent = nullptr;
+enum AdaptiveSnapshotReason : unsigned {
+    kSnapshotReasonForeground = 1 << 0,
+    kSnapshotReasonRestore = 1 << 1,
+    kSnapshotReasonTitle = 1 << 2,
+    kSnapshotReasonContentChange = 1 << 3,
+    kSnapshotReasonSettings = 1 << 4,
+    kSnapshotReasonRegister = 1 << 5,
+};
+std::atomic<unsigned> g_snapshotReasons = 0;
+std::atomic<uint64_t> g_snapshotRequestGeneration = 0;
+std::atomic<uint64_t> g_snapshotSettleDueTick = 0;
+std::atomic<HWND> g_lastForegroundWindow = nullptr;
+std::atomic<uint64_t> g_snapshotChecks = 0;
+std::atomic<uint64_t> g_snapshotApplications = 0;
+std::atomic<uint64_t> g_snapshotTotalMicroseconds = 0;
+std::atomic<uint64_t> g_snapshotMaximumMicroseconds = 0;
+
+const wchar_t* AdaptiveReasonName(unsigned reasons) {
+    if (reasons & kSnapshotReasonForeground) return L"foreground";
+    if (reasons & kSnapshotReasonRestore) return L"restore";
+    if (reasons & kSnapshotReasonTitle) return L"title";
+    if (reasons & kSnapshotReasonContentChange) return L"content-change";
+    if (reasons & kSnapshotReasonSettings) return L"settings";
+    return L"register";
+}
+
+void RequestAdaptiveSnapshot(
+    unsigned reason = kSnapshotReasonContentChange) {
+    g_snapshotReasons.fetch_or(reason, std::memory_order_release);
+    g_snapshotRequestGeneration.fetch_add(1, std::memory_order_acq_rel);
+    g_snapshotSettleDueTick.store(
+        GetTickCount64() + 700, std::memory_order_release);
+    if (g_snapshotRequestEvent) {
+        SetEvent(g_snapshotRequestEvent);
+    }
+}
+
+std::optional<MonitorState::SampleTarget> GetForegroundSampleTarget(
+    const Settings& settings) {
+    if (IsSpecialViewActive()) {
+        return std::nullopt;
+    }
+    HWND foreground = GetForegroundWindow();
+    if (!foreground || !IsWindowCandidate(foreground, settings)) {
+        return std::nullopt;
+    }
+    HMONITOR monitor =
+        MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+    if (!monitor || !UsesAdaptiveFullBar(monitor, settings)) {
+        return std::nullopt;
+    }
+    return g_monitorState.GetSampleTarget(foreground, monitor);
+}
+
+void RequestSceneReconcile(const wchar_t* eventName,
+                           unsigned reason,
+                           HWND eventWindow,
+                           HWND previousForeground = nullptr) {
+    HWND currentForeground = GetForegroundWindow();
+    if (!previousForeground) {
+        previousForeground =
+            g_lastForegroundWindow.load(std::memory_order_acquire);
+    }
+    RequestAdaptiveSnapshot(reason);
+    uint64_t generation =
+        g_snapshotRequestGeneration.load(std::memory_order_acquire);
+    auto target =
+        GetForegroundSampleTarget(GetSettingsSnapshot());
+    RuntimeTrace(
+        L"Scene event name=%s eventWindow=%p oldForeground=%p "
+        L"newForeground=%p anchor=%p monitor=%p generation=%llu",
+        eventName, eventWindow, previousForeground, currentForeground,
+        target ? target->anchorWindow : nullptr,
+        target ? target->monitor : nullptr,
+        static_cast<unsigned long long>(generation));
+}
+
+void UpdateMaximumSampleTime(uint64_t elapsedMicroseconds) {
+    uint64_t previous =
+        g_snapshotMaximumMicroseconds.load(std::memory_order_relaxed);
+    while (previous < elapsedMicroseconds &&
+           !g_snapshotMaximumMicroseconds.compare_exchange_weak(
+               previous, elapsedMicroseconds, std::memory_order_relaxed)) {
+    }
+}
+
+void LogAdaptivePerformance(const wchar_t* phase) {
+    RuntimeTrace(
+        L"Adaptive perf phase=%s checks=%llu applies=%llu totalUs=%llu "
+        L"maxUs=%llu",
+        phase,
+        static_cast<unsigned long long>(
+            g_snapshotChecks.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(
+            g_snapshotApplications.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(
+            g_snapshotTotalMicroseconds.load(std::memory_order_relaxed)),
+        static_cast<unsigned long long>(
+            g_snapshotMaximumMicroseconds.load(std::memory_order_relaxed)));
+}
+
+DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
+    uint64_t generation = 0;
+    HANDLE events[] = {g_snapshotStopEvent, g_snapshotRequestEvent};
+
+    while (!g_unloading) {
+        auto settings = GetSettingsSnapshot();
+        bool polling =
+            settings.adaptiveColor &&
+            GetForegroundSampleTarget(settings).has_value();
+        DWORD waitMilliseconds = polling ? 1000 : INFINITE;
+        uint64_t settleDueTick =
+            g_snapshotSettleDueTick.load(std::memory_order_acquire);
+        if (settleDueTick) {
+            uint64_t now = GetTickCount64();
+            DWORD settleWait = settleDueTick <= now
+                ? 0
+                : static_cast<DWORD>(std::min<uint64_t>(
+                      settleDueTick - now, MAXDWORD));
+            waitMilliseconds =
+                waitMilliseconds == INFINITE
+                    ? settleWait
+                    : std::min(waitMilliseconds, settleWait);
+        }
+        DWORD waitResult = WaitForMultipleObjects(
+            ARRAYSIZE(events), events, FALSE, waitMilliseconds);
+        if (waitResult == WAIT_OBJECT_0 || g_unloading) {
+            break;
+        }
+        settleDueTick =
+            g_snapshotSettleDueTick.load(std::memory_order_acquire);
+        bool followupCheck =
+            waitResult == WAIT_TIMEOUT && settleDueTick &&
+            GetTickCount64() >= settleDueTick;
+        bool periodicCheck =
+            waitResult == WAIT_TIMEOUT && !followupCheck;
+        if (!periodicCheck && waitResult != WAIT_OBJECT_0 + 1) {
+            if (!followupCheck) {
+                continue;
+            }
+        }
+
+        unsigned reasons = kSnapshotReasonContentChange;
+        if (!periodicCheck && !followupCheck) {
+            // Coalesce foreground, restore and title bursts into one capture.
+            ResetEvent(g_snapshotRequestEvent);
+            if (WaitForSingleObject(g_snapshotStopEvent, 180) ==
+                    WAIT_OBJECT_0 ||
+                g_unloading) {
+                break;
+            }
+            ResetEvent(g_snapshotRequestEvent);
+            reasons = g_snapshotReasons.exchange(
+                0, std::memory_order_acq_rel);
+            if (!reasons) {
+                reasons = kSnapshotReasonContentChange;
+            }
+        } else if (followupCheck) {
+            reasons = kSnapshotReasonRestore;
+        }
+
+        uint64_t requestGeneration =
+            g_snapshotRequestGeneration.load(std::memory_order_acquire);
+        auto finishFollowupIfCurrent = [&]() {
+            if (followupCheck &&
+                g_snapshotRequestGeneration.load(
+                    std::memory_order_acquire) == requestGeneration) {
+                g_snapshotSettleDueTick.compare_exchange_strong(
+                    settleDueTick, 0, std::memory_order_acq_rel);
+            }
+        };
+        if (!periodicCheck) {
+            settings = GetSettingsSnapshot();
+        }
+        if (!settings.adaptiveColor || IsSpecialViewActive()) {
+            finishFollowupIfCurrent();
+            continue;
+        }
+
+        auto target = GetForegroundSampleTarget(settings);
+        if (!periodicCheck) {
+            RuntimeTrace(
+                L"Scene reconcile phase=%s foreground=%p anchor=%p "
+                L"monitor=%p generation=%llu result=%s",
+                followupCheck ? L"settle" : L"debounced",
+                target ? target->window : GetForegroundWindow(),
+                target ? target->anchorWindow : nullptr,
+                target ? target->monitor : nullptr,
+                static_cast<unsigned long long>(requestGeneration),
+                target ? L"sample" : L"no-target");
+        }
+        if (!target) {
+            finishFollowupIfCurrent();
+            continue;
+        }
+        if (followupCheck) {
+            if (g_snapshotSettleDueTick.load(
+                    std::memory_order_acquire) != settleDueTick) {
+                continue;
+            }
+        }
+        auto sampleStarted = std::chrono::steady_clock::now();
+        auto sampled = SampleAdaptiveColors(*target, settings);
+        uint64_t elapsedMicroseconds =
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - sampleStarted)
+                .count();
+        uint64_t checks =
+            g_snapshotChecks.fetch_add(1, std::memory_order_relaxed) + 1;
+        g_snapshotTotalMicroseconds.fetch_add(
+            elapsedMicroseconds, std::memory_order_relaxed);
+        UpdateMaximumSampleTime(elapsedMicroseconds);
+        if (checks % 60 == 0) {
+            LogAdaptivePerformance(L"periodic");
+        }
+
+        if (!sampled) {
+            finishFollowupIfCurrent();
+            continue;
+        }
+        bool stale =
+            g_snapshotRequestGeneration.load(std::memory_order_acquire) !=
+                requestGeneration ||
+            GetForegroundWindow() != target->window ||
+            MonitorFromWindow(
+                target->window, MONITOR_DEFAULTTONEAREST) !=
+                target->monitor ||
+            !UsesAdaptiveFullBar(target->monitor, settings) ||
+            !IsWindowCandidate(target->anchorWindow, settings) ||
+            MonitorFromWindow(
+                target->anchorWindow, MONITOR_DEFAULTTONEAREST) !=
+                target->monitor ||
+            IsSpecialViewActive();
+        if (stale) {
+            finishFollowupIfCurrent();
+            continue;
+        }
+
+        finishFollowupIfCurrent();
+
+        auto previous = GetLatestAdaptiveColors(target->monitor);
+        if (previous &&
+            !ShouldApplyAdaptiveColors(*previous, *sampled)) {
+            continue;
+        }
+
+        if (periodicCheck) {
+            RuntimeTrace(
+                L"Scene reconcile phase=periodic-change foreground=%p "
+                L"anchor=%p monitor=%p generation=%llu result=apply",
+                target->window, target->anchorWindow, target->monitor,
+                static_cast<unsigned long long>(requestGeneration));
+        }
+        sampled->generation = ++generation;
+        g_snapshotApplications.fetch_add(1, std::memory_order_relaxed);
+        RuntimeTrace(
+            L"Adaptive apply reason=%s monitor=%p foreground=%p "
+            L"anchor=%p samples="
+            L"%02X%02X%02X/%02X%02X%02X/%02X%02X%02X/"
+            L"%02X%02X%02X/%02X%02X%02X base=%02X%02X%02X "
+            L"stops=%02X%02X%02X/%02X%02X%02X/%02X%02X%02X "
+            L"durationUs=%llu",
+            AdaptiveReasonName(reasons), target->monitor, target->window,
+            target->anchorWindow,
+            sampled->samples[0].R, sampled->samples[0].G,
+            sampled->samples[0].B, sampled->samples[1].R,
+            sampled->samples[1].G, sampled->samples[1].B,
+            sampled->samples[2].R, sampled->samples[2].G,
+            sampled->samples[2].B, sampled->samples[3].R,
+            sampled->samples[3].G, sampled->samples[3].B,
+            sampled->samples[4].R, sampled->samples[4].G,
+            sampled->samples[4].B, sampled->base.R,
+            sampled->base.G, sampled->base.B, sampled->left.R,
+            sampled->left.G, sampled->left.B, sampled->center.R,
+            sampled->center.G, sampled->center.B, sampled->right.R,
+            sampled->right.G, sampled->right.B,
+            static_cast<unsigned long long>(elapsedMicroseconds));
+        PostAdaptiveColors(target->monitor, *sampled);
+    }
+    return 0;
+}
+
+bool StartAdaptiveSnapshotWorker() {
+    g_snapshotStopEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    g_snapshotRequestEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    if (!g_snapshotStopEvent || !g_snapshotRequestEvent) {
+        if (g_snapshotStopEvent) CloseHandle(g_snapshotStopEvent);
+        if (g_snapshotRequestEvent) CloseHandle(g_snapshotRequestEvent);
+        g_snapshotStopEvent = nullptr;
+        g_snapshotRequestEvent = nullptr;
+        return false;
+    }
+    HANDLE thread = CreateThread(nullptr, 0, AdaptiveSnapshotThreadProc,
+                                 nullptr, 0, nullptr);
+    if (!thread) {
+        CloseHandle(g_snapshotStopEvent);
+        CloseHandle(g_snapshotRequestEvent);
+        g_snapshotStopEvent = nullptr;
+        g_snapshotRequestEvent = nullptr;
+        return false;
+    }
+    g_snapshotThread = thread;
+    return true;
+}
+
+void StopAdaptiveSnapshotWorker() {
+    HANDLE thread = g_snapshotThread.exchange(nullptr);
+    if (g_snapshotStopEvent) {
+        SetEvent(g_snapshotStopEvent);
+    }
+    if (thread) {
+        WaitForSingleObject(thread, INFINITE);
+        CloseHandle(thread);
+    }
+    if (g_snapshotStopEvent) {
+        CloseHandle(g_snapshotStopEvent);
+        g_snapshotStopEvent = nullptr;
+    }
+    if (g_snapshotRequestEvent) {
+        CloseHandle(g_snapshotRequestEvent);
+        g_snapshotRequestEvent = nullptr;
+    }
+    LogAdaptivePerformance(L"unload");
+}
+
+wuxm::Brush MakeBorderBrush() {
+    wuxm::LinearGradientBrush brush;
+    brush.StartPoint({0, 0});
+    brush.EndPoint({0, 1});
+
+    wuxm::GradientStop top;
+    top.Color({0x50, 0x80, 0x80, 0x80});
+    top.Offset(0);
+    brush.GradientStops().Append(top);
+
+    wuxm::GradientStop middle;
+    middle.Color({0x50, 0x40, 0x40, 0x40});
+    middle.Offset(0.25);
+    brush.GradientStops().Append(middle);
+
+    wuxm::GradientStop bottom;
+    bottom.Color({0x50, 0x80, 0x80, 0x80});
+    bottom.Offset(1);
+    brush.GradientStops().Append(bottom);
+
+    return brush;
+}
+
+FrameworkElement FindDescendant(
+    DependencyObject const& parent,
+    const std::function<bool(FrameworkElement const&)>& predicate,
+    int depth = 0) {
+    if (!parent || depth > 32) {
+        return nullptr;
+    }
+    int count = wuxm::VisualTreeHelper::GetChildrenCount(parent);
+    for (int i = 0; i < count; i++) {
+        auto child =
+            wuxm::VisualTreeHelper::GetChild(parent, i).try_as<FrameworkElement>();
+        if (!child) {
+            continue;
+        }
+        if (predicate(child)) {
+            return child;
+        }
+        auto result = FindDescendant(child, predicate, depth + 1);
+        if (result) {
+            return result;
+        }
+    }
+    return nullptr;
+}
+
+std::optional<wf::Rect> GetBoundsRelativeTo(
+    FrameworkElement const& element,
+    FrameworkElement const& relativeTo) {
+    if (!element || !relativeTo || element.Visibility() != Visibility::Visible ||
+        element.ActualWidth() <= 0 || element.ActualHeight() <= 0) {
+        return std::nullopt;
+    }
+
+    try {
+        auto transform = element.TransformToVisual(relativeTo);
+        return transform.TransformBounds(
+            {0, 0, static_cast<float>(element.ActualWidth()),
+             static_cast<float>(element.ActualHeight())});
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+HMONITOR MonitorFromElement(FrameworkElement const& element) {
+    try {
+        auto peer = wuxap::FrameworkElementAutomationPeer::CreatePeerForElement(
+            element);
+        if (peer) {
+            auto rect = peer.GetBoundingRectangle();
+            POINT point{static_cast<LONG>(rect.X + rect.Width / 2),
+                        static_cast<LONG>(rect.Y + rect.Height / 2)};
+            return MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
+
+void ApplyNativeBackdrop(HWND hWnd, bool visible);
+void ApplyTaskbarCornerPreference(HWND hWnd, bool maximized);
+void EnforceFullBackgroundGeometry(
+    const std::shared_ptr<TaskbarVisualState>& state);
+
+void AddOpacityAnimation(wuxa::Storyboard const& storyboard,
+                         DependencyObject const& target,
+                         double from,
+                         double to) {
+    wuxa::DoubleAnimation animation;
+    animation.From(from);
+    animation.To(to);
+    animation.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(
+        GetSettingsSnapshot().animationDurationMs)));
+    wuxa::CubicEase easing;
+    easing.EasingMode(wuxa::EasingMode::EaseOut);
+    animation.EasingFunction(easing);
+    wuxa::Storyboard::SetTarget(animation, target);
+    wuxa::Storyboard::SetTargetProperty(animation, L"Opacity");
+    storyboard.Children().Append(animation);
+}
+
+void RestoreOriginalVisualProperties(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    auto root = state->rootGrid.get();
+    auto tray = state->trayGrid.get();
+    if (!root || !tray) {
+        return;
+    }
+
+    root.Background(state->originalRootBackground);
+    root.BorderBrush(state->originalRootBorder);
+    root.BorderThickness(state->originalRootBorderThickness);
+    root.Margin(state->originalRootMargin);
+    root.CornerRadius(state->originalRootRadius);
+    tray.Background(state->originalTrayBackground);
+    tray.BorderBrush(state->originalTrayBorder);
+    tray.BorderThickness(state->originalTrayBorderThickness);
+    tray.Margin(state->originalTrayMargin);
+    tray.CornerRadius(state->originalTrayRadius);
+
+    if (state->fullControlStateCaptured) {
+        if (auto control = state->fullBackgroundControl.get()) {
+            control.Margin(state->originalFullControlMargin);
+            control.CornerRadius(state->originalFullControlRadius);
+        }
+    }
+    if (auto full = state->fullBackground.get()) {
+        full.Fill(state->originalFullFill);
+        full.Visibility(state->originalFullVisibility);
+        full.Margin(state->originalFullMargin);
+        full.RadiusX(state->originalFullRadiusX);
+        full.RadiusY(state->originalFullRadiusY);
+    }
+    if (auto parent = state->fullBackgroundParent.get()) {
+        if (state->originalFullParentBackground) {
+            parent.Background(state->originalFullParentBackground);
+        } else {
+            parent.ClearValue(wuxc::Panel::BackgroundProperty());
+        }
+        parent.Margin(state->originalFullParentMargin);
+        parent.CornerRadius(state->originalFullParentRadius);
+    }
+    if (auto stroke = state->fullBackgroundStroke.get()) {
+        stroke.Opacity(state->originalFullStrokeOpacity);
+    }
+}
+
+void ApplyCustomVisualProperties(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    auto root = state->rootGrid.get();
+    auto tray = state->trayGrid.get();
+    if (!root || !tray) {
+        return;
+    }
+
+    if (state->desktopPill.get()) {
+        root.ClearValue(wuxc::Panel::BackgroundProperty());
+        root.BorderBrush(nullptr);
+        root.BorderThickness({0, 0, 0, 0});
+    } else {
+        root.Background(state->rootBrush);
+        root.BorderBrush(state->rootBorderBrush);
+        root.BorderThickness({1, 1, 1, 1});
+    }
+    if (state->trayPill.get()) {
+        tray.ClearValue(wuxc::Panel::BackgroundProperty());
+        tray.BorderBrush(nullptr);
+        tray.BorderThickness({0, 0, 0, 0});
+    } else {
+        tray.Background(state->trayBrush);
+        tray.BorderBrush(state->trayBorderBrush);
+        tray.BorderThickness({1, 1, 1, 1});
+    }
+
+    if (auto full = state->customFullBackground) {
+        EnforceFullBackgroundGeometry(state);
+        full.Fill(state->fullBrush);
+        full.Visibility(Visibility::Visible);
+    }
+}
+
+void ApplyVisualStateOnUiThread(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    adaptive_taskbar_morph::VisualMode mode,
+    bool animate) {
+    using adaptive_taskbar_morph::VisualMode;
+    auto root = state->rootGrid.get();
+    auto tray = state->trayGrid.get();
+    if (!root || !tray || g_unloading) {
+        return;
+    }
+
+    auto stockFull = state->fullBackground.get();
+    auto full = state->customFullBackground;
+    auto settings = GetSettingsSnapshot();
+    double localTarget = mode == VisualMode::Capsules ? 1.0 : 0.0;
+    bool windowsDefault = mode == VisualMode::WindowsDefault;
+    bool fullBar = mode == VisualMode::FullBar;
+    wchar_t visualValue[160];
+    _snwprintf_s(
+        visualValue, ARRAYSIZE(visualValue), _TRUNCATE,
+        L"mode=%d localOpacity=%.3f fullOpacity=%.3f animate=%d",
+        static_cast<int>(mode), localTarget, fullBar ? 1.0 : 0.0, animate);
+    if (!EnsureAllowedTaskbarTarget(
+            state, L"XamlVisualMutation", visualValue,
+            L"ApplyVisualStateOnUiThread.RootGrid", winrt::get_abi(root)) ||
+        !EnsureAllowedTaskbarTarget(
+            state, L"XamlVisualMutation", visualValue,
+            L"ApplyVisualStateOnUiThread.SystemTrayFrameGrid",
+            winrt::get_abi(tray))) {
+        return;
+    }
+    if (full &&
+        !EnsureAllowedTaskbarTarget(
+            state, L"XamlVisualMutation", visualValue,
+            L"ApplyVisualStateOnUiThread.AdaptiveTaskbarFullBar",
+            winrt::get_abi(full))) {
+        return;
+    }
+    RuntimeTrace(
+        L"Visual apply monitor=%p scene=%d mode=%d animate=%d",
+        state->monitor, static_cast<int>(GetEffectiveScene(state->monitor)),
+        static_cast<int>(mode), animate);
+    double fullTarget = fullBar ? 1.0 : 0.0;
+    double stockFullTarget =
+        windowsDefault ? state->originalFullOpacity : 0.0;
+    ApplyTaskbarCornerPreference(state->taskbarWnd, fullBar);
+
+    if (state->storyboard) {
+        double rootOpacity = state->rootBrush.Opacity();
+        double rootBorderOpacity = state->rootBorderBrush.Opacity();
+        double trayOpacity = state->trayBrush.Opacity();
+        double trayBorderOpacity = state->trayBorderBrush.Opacity();
+        double fullOpacity = full ? full.Opacity() : 0;
+        double stockFullOpacity =
+            stockFull ? stockFull.Opacity() : 0;
+        state->storyboard.Stop();
+        state->storyboard = nullptr;
+        state->rootBrush.Opacity(rootOpacity);
+        state->rootBorderBrush.Opacity(rootBorderOpacity);
+        state->trayBrush.Opacity(trayOpacity);
+        state->trayBorderBrush.Opacity(trayBorderOpacity);
+        if (full) {
+            full.Opacity(fullOpacity);
+        }
+        if (stockFull) {
+            stockFull.Opacity(stockFullOpacity);
+        }
+    }
+
+    if (windowsDefault) {
+        RestoreOriginalVisualProperties(state);
+    } else {
+        ApplyCustomVisualProperties(state);
+        double radius = fullBar ? settings.maximizedCornerRadius
+                                : settings.desktopCornerRadius;
+        root.CornerRadius({radius, radius, radius, radius});
+        if (auto trayPill = state->trayPill.get()) {
+            trayPill.CornerRadius({radius, radius, radius, radius});
+        } else {
+            tray.CornerRadius({radius, radius, radius, radius});
+        }
+        double top = fullBar ? settings.maximizedTopInset
+                             : settings.desktopTopInset;
+        double bottom = fullBar ? settings.maximizedBottomInset
+                                : settings.desktopBottomInset;
+        root.Margin({0, top, 0, bottom});
+        tray.Margin({12, top, 12, bottom});
+        if (auto customFull = state->customFullBackground) {
+            customFull.Margin(
+                {0, static_cast<double>(settings.maximizedTopInset), 0,
+                 static_cast<double>(settings.maximizedBottomInset)});
+            customFull.RadiusX(settings.maximizedCornerRadius);
+            customFull.RadiusY(settings.maximizedCornerRadius);
+        }
+        RuntimeTrace(
+            L"Root geometry mode=%d radius=%.1f margin=%.1f,%.1f",
+            static_cast<int>(mode), root.CornerRadius().TopLeft,
+            root.Margin().Top, root.Margin().Bottom);
+    }
+
+    bool doAnimation = animate && settings.enabledAnimation &&
+                       settings.animationDurationMs > 0;
+    if (!doAnimation) {
+        state->rootBrush.Opacity(localTarget);
+        state->rootBorderBrush.Opacity(localTarget);
+        state->trayBrush.Opacity(localTarget);
+        state->trayBorderBrush.Opacity(localTarget);
+        if (full) {
+            full.Opacity(fullTarget);
+        } else {
+            ApplyNativeBackdrop(state->taskbarWnd, fullBar);
+            state->nativeFallbackActive = fullBar;
+        }
+        if (stockFull) {
+            stockFull.Opacity(stockFullTarget);
+        }
+        state->appliedMode = mode;
+        return;
+    }
+
+    wuxa::Storyboard storyboard;
+    AddOpacityAnimation(storyboard, state->rootBrush,
+                        state->rootBrush.Opacity(), localTarget);
+    AddOpacityAnimation(storyboard, state->rootBorderBrush,
+                        state->rootBorderBrush.Opacity(), localTarget);
+    AddOpacityAnimation(storyboard, state->trayBrush,
+                        state->trayBrush.Opacity(), localTarget);
+    AddOpacityAnimation(storyboard, state->trayBorderBrush,
+                        state->trayBorderBrush.Opacity(), localTarget);
+    if (full) {
+        AddOpacityAnimation(storyboard, full, full.Opacity(), fullTarget);
+    } else {
+        ApplyNativeBackdrop(state->taskbarWnd, fullBar);
+        state->nativeFallbackActive = fullBar;
+    }
+    if (stockFull) {
+        AddOpacityAnimation(
+            storyboard, stockFull, stockFull.Opacity(), stockFullTarget);
+    }
+    state->storyboard = storyboard;
+    state->appliedMode = mode;
+    storyboard.Begin();
+}
+
+void ScheduleVisualState(const std::shared_ptr<TaskbarVisualState>& state,
+                         adaptive_taskbar_morph::VisualMode mode,
+                         bool animate) {
+    auto root = state->rootGrid.get();
+    if (!root) {
+        return;
+    }
+    auto dispatcher = root.Dispatcher();
+    if (dispatcher.HasThreadAccess()) {
+        ApplyVisualStateOnUiThread(state, mode, animate);
+        return;
+    }
+    std::weak_ptr<TaskbarVisualState> weakState = state;
+    dispatcher.RunAsync(
+        winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
+        [weakState, mode, animate]() {
+            if (auto state = weakState.lock()) {
+                ApplyVisualStateOnUiThread(state, mode, animate);
+            }
+        });
+}
+
+void UpdateVisualsForMonitor(HMONITOR monitor, bool animate) {
+    auto mode = GetVisualMode(monitor, GetSettingsSnapshot());
+    std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
+    {
+        std::lock_guard lock(g_visualsMutex);
+        visuals = g_visuals;
+    }
+    for (auto& state : visuals) {
+        if (state->monitor == monitor) {
+            ScheduleVisualState(state, mode, animate);
+        }
+    }
+}
+
+void UpdateAllVisuals(bool animate) {
+    std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
+    {
+        std::lock_guard lock(g_visualsMutex);
+        visuals = g_visuals;
+    }
+    auto settings = GetSettingsSnapshot();
+    for (auto& state : visuals) {
+        ScheduleVisualState(
+            state, GetVisualMode(state->monitor, settings), animate);
+    }
+}
+
+void EnforceFullBackgroundGeometry(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    if (state->fullControlStateCaptured) {
+        if (auto control = state->fullBackgroundControl.get()) {
+            try {
+                control.Margin({0, 0, 0, 0});
+                control.CornerRadius({0, 0, 0, 0});
+                RuntimeTrace(
+                    L"BackgroundControl geometry enforced margin=%.1f "
+                    L"radius=%.1f",
+                    control.Margin().Left, control.CornerRadius().TopLeft);
+            } catch (...) {
+                RuntimeTrace(
+                    L"BackgroundControl geometry failed: %08X",
+                    winrt::to_hresult());
+            }
+        }
+    }
+    if (auto parent = state->fullBackgroundParent.get()) {
+        parent.ClearValue(wuxc::Panel::BackgroundProperty());
+        parent.Margin({0, 0, 0, 0});
+        parent.CornerRadius({0, 0, 0, 0});
+    }
+    if (auto stroke = state->fullBackgroundStroke.get()) {
+        stroke.Opacity(0);
+    }
+    if (auto full = state->fullBackground.get()) {
+        full.Margin({0, 0, 0, 0});
+        full.RadiusX(0);
+        full.RadiusY(0);
+    }
+}
+
+void UpdateDesktopPillGeometry(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    auto root = state->rootGrid.get();
+    auto pill = state->desktopPill.get();
+    if (!root || !pill) {
+        return;
+    }
+
+    double left = root.ActualWidth();
+    double right = 0;
+    int visibleChildren = 0;
+    for (auto it = state->desktopActiveElements.begin();
+         it != state->desktopActiveElements.end();) {
+        auto child = it->second.get();
+        if (!child) {
+            it = state->desktopActiveElements.erase(it);
+            continue;
+        }
+        ++it;
+
+        if (!child || child.Visibility() != Visibility::Visible ||
+            child.Opacity() <= 0.01 || child.ActualWidth() <= 0.5 ||
+            child.ActualHeight() <= 0.5) {
+            continue;
+        }
+
+        std::optional<wf::Rect> bounds;
+        try {
+            auto transform = child.TransformToVisual(root);
+            bounds = transform.TransformBounds(
+                {0, 0, static_cast<float>(child.ActualWidth()),
+                 static_cast<float>(child.ActualHeight())});
+        } catch (...) {
+        }
+        if (!bounds) {
+            continue;
+        }
+
+        double childLeft =
+            std::max(0.0, static_cast<double>(bounds->X));
+        double childRight =
+            std::min(root.ActualWidth(),
+                     static_cast<double>(bounds->X + bounds->Width));
+        if (childRight <= childLeft) {
+            continue;
+        }
+
+        left = std::min(left, childLeft);
+        right = std::max(right, childRight);
+        visibleChildren++;
+    }
+
+    bool membershipChanged =
+        state->desktopVisibleItemCount != visibleChildren;
+    if (membershipChanged) {
+        RuntimeTrace(
+            L"Desktop repeater lifecycle active=%zu visible=%d left=%.1f "
+            L"right=%.1f",
+            state->desktopActiveElements.size(), visibleChildren,
+            visibleChildren ? left : 0,
+            visibleChildren ? right : 0);
+        state->desktopVisibleItemCount = visibleChildren;
+    }
+
+    if (visibleChildren && right > left) {
+        constexpr double horizontalPadding = 10;
+        double pillLeft = std::max(0.0, left - horizontalPadding);
+        double pillRight =
+            std::min(root.ActualWidth(), right + horizontalPadding);
+        double pillWidth = pillRight - pillLeft;
+        bool hadValidGeometry = state->desktopPillGeometryValid;
+        bool changed =
+            !state->desktopPillGeometryValid ||
+            std::abs(state->desktopPillLeft - pillLeft) > 0.5 ||
+            std::abs(state->desktopPillWidth - pillWidth) > 0.5;
+        if (!changed) {
+            return;
+        }
+
+        auto settings = GetSettingsSnapshot();
+        bool animate =
+            settings.enabledAnimation && state->desktopPillGeometryValid &&
+            pill.Visibility() == Visibility::Visible;
+        double previousLeft = state->desktopPillLeft;
+        double previousWidth = state->desktopPillWidth;
+        if (state->desktopGeometryStoryboard) {
+            state->desktopGeometryStoryboard.Stop();
+            state->desktopGeometryStoryboard = nullptr;
+        }
+
+        pill.HorizontalAlignment(HorizontalAlignment::Left);
+        pill.Width(pillWidth);
+        pill.Margin({pillLeft, 0, 0, 0});
+        pill.Visibility(Visibility::Visible);
+        if (animate && state->desktopPillTransform) {
+            state->desktopPillTransform.X(0);
+            wuxa::Storyboard storyboard;
+            auto duration = DurationHelper::FromTimeSpan(
+                std::chrono::milliseconds(160));
+            wuxa::CubicEase easing;
+            easing.EasingMode(wuxa::EasingMode::EaseOut);
+
+            wuxa::DoubleAnimation widthAnimation;
+            widthAnimation.From(previousWidth);
+            widthAnimation.To(pillWidth);
+            widthAnimation.Duration(duration);
+            widthAnimation.EnableDependentAnimation(true);
+            widthAnimation.EasingFunction(easing);
+            wuxa::Storyboard::SetTarget(widthAnimation, pill);
+            wuxa::Storyboard::SetTargetProperty(widthAnimation, L"Width");
+            storyboard.Children().Append(widthAnimation);
+
+            wuxa::DoubleAnimation positionAnimation;
+            positionAnimation.From(previousLeft - pillLeft);
+            positionAnimation.To(0.0);
+            positionAnimation.Duration(duration);
+            positionAnimation.EasingFunction(easing);
+            wuxa::Storyboard::SetTarget(positionAnimation,
+                                        state->desktopPillTransform);
+            wuxa::Storyboard::SetTargetProperty(positionAnimation, L"X");
+            storyboard.Children().Append(positionAnimation);
+            state->desktopGeometryStoryboard = storyboard;
+            storyboard.Begin();
+        }
+
+        state->desktopPillLeft = pillLeft;
+        state->desktopPillWidth = pillWidth;
+        state->desktopPillGeometryValid = true;
+        if (membershipChanged || !hadValidGeometry) {
+            RuntimeTrace(
+                L"Desktop pill bounds children=%d left=%.1f right=%.1f "
+                L"width=%.1f",
+                visibleChildren, left, right, pillWidth);
+        }
+    } else if (!state->desktopPillGeometryValid) {
+        pill.Visibility(Visibility::Collapsed);
+    }
+}
+
+void ScheduleDesktopPillGeometryUpdate(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    if (state->desktopGeometryUpdatePending || g_unloading) {
+        return;
+    }
+    auto root = state->rootGrid.get();
+    if (!root) {
+        return;
+    }
+    state->desktopGeometryUpdatePending = true;
+    std::weak_ptr<TaskbarVisualState> weakState = state;
+    try {
+        root.Dispatcher().RunAsync(
+            winrt::Windows::UI::Core::CoreDispatcherPriority::Low,
+            [weakState]() {
+                if (auto state = weakState.lock()) {
+                    state->desktopGeometryUpdatePending = false;
+                    if (!g_unloading) {
+                        UpdateDesktopPillGeometry(state);
+                    }
+                }
+            });
+    } catch (...) {
+        state->desktopGeometryUpdatePending = false;
+    }
+}
+
+void RegisterDesktopRepeaterElement(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    FrameworkElement const& element,
+    bool scheduleUpdate) {
+    if (!element) {
+        return;
+    }
+    state->desktopActiveElements[winrt::get_abi(element)] =
+        winrt::make_weak(element);
+    RuntimeTrace(L"Desktop element prepared active=%zu",
+                 state->desktopActiveElements.size());
+    if (scheduleUpdate) {
+        ScheduleDesktopPillGeometryUpdate(state);
+    }
+}
+
+void ClearDesktopRepeaterElement(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    FrameworkElement const& element) {
+    if (!element) {
+        return;
+    }
+    state->desktopActiveElements.erase(winrt::get_abi(element));
+    RuntimeTrace(L"Desktop element clearing active=%zu",
+                 state->desktopActiveElements.size());
+    ScheduleDesktopPillGeometryUpdate(state);
+}
+
+void UpdateTrayPillGeometryCore(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    auto tray = state->trayGrid.get();
+    auto layer = state->trayPillLayer.get();
+    auto pill = state->trayPill.get();
+    if (!tray || !layer || !pill || tray.ActualWidth() <= 0 ||
+        tray.ActualHeight() <= 0) {
+        return;
+    }
+
+    double left = tray.ActualWidth();
+    double right = 0;
+    int visibleChildren = 0;
+    FrameworkElement notificationCenterButton{nullptr};
+    FrameworkElement showDesktopStack{nullptr};
+    for (auto childObject : tray.Children()) {
+        auto child = childObject.try_as<FrameworkElement>();
+        if (!child || winrt::get_abi(child) == winrt::get_abi(layer)) {
+            continue;
+        }
+        if (child.Name() == L"ShowDesktopStack") {
+            showDesktopStack = child;
+            continue;
+        }
+        if (child.Name() == L"NotificationCenterButton") {
+            notificationCenterButton = child;
+        }
+        if (
+            child.Visibility() != Visibility::Visible ||
+            child.ActualWidth() <= 0 || child.ActualHeight() <= 0) {
+            continue;
+        }
+        auto bounds = GetBoundsRelativeTo(child, tray);
+        if (!bounds) {
+            continue;
+        }
+        double childLeft =
+            std::max(0.0, static_cast<double>(bounds->X));
+        double childRight =
+            std::min(tray.ActualWidth(),
+                     static_cast<double>(bounds->X + bounds->Width));
+        if (childRight <= childLeft) {
+            continue;
+        }
+        left = std::min(left, childLeft);
+        right = std::max(right, childRight);
+        visibleChildren++;
+    }
+
+    if (!visibleChildren || right <= left) {
+        state->trayPillGeometryValid = false;
+        pill.Visibility(Visibility::Collapsed);
+        return;
+    }
+
+    const wchar_t* rightAnchor = L"child-union";
+    if (notificationCenterButton) {
+        auto hoverBorder = FindDescendant(
+            notificationCenterButton, [](FrameworkElement const& element) {
+                return element.Name() == L"BackgroundBorder";
+            });
+        auto hoverBounds = GetBoundsRelativeTo(hoverBorder, tray);
+        if (hoverBounds) {
+            double hoverRight =
+                std::clamp(static_cast<double>(hoverBounds->X +
+                                               hoverBounds->Width),
+                           0.0, tray.ActualWidth());
+            if (hoverRight > left) {
+                right = hoverRight;
+                rightAnchor = L"clock-background";
+            }
+        } else {
+            auto contentPresenter = FindDescendant(
+                notificationCenterButton,
+                [](FrameworkElement const& element) {
+                    return element.Name() == L"ContentPresenter";
+                });
+            auto contentBounds =
+                GetBoundsRelativeTo(contentPresenter, tray);
+            if (contentBounds) {
+                double contentRight =
+                    std::clamp(static_cast<double>(contentBounds->X +
+                                                   contentBounds->Width),
+                               0.0, tray.ActualWidth());
+                if (contentRight > left) {
+                    right = contentRight;
+                    rightAnchor = L"clock-content";
+                }
+            }
+        }
+    }
+
+    auto showDesktopBounds = GetBoundsRelativeTo(showDesktopStack, tray);
+    if (showDesktopBounds) {
+        double showDesktopLeft =
+            std::clamp(static_cast<double>(showDesktopBounds->X), 0.0,
+                       tray.ActualWidth());
+        if (showDesktopLeft > left && showDesktopLeft < right) {
+            right = showDesktopLeft;
+            rightAnchor = L"show-desktop-cap";
+        }
+    }
+
+    if (right <= left) {
+        state->trayPillGeometryValid = false;
+        pill.Visibility(Visibility::Collapsed);
+        return;
+    }
+
+    constexpr double horizontalPadding = 8;
+    double pillLeft = left - horizontalPadding;
+    double pillWidth = right - left + horizontalPadding * 2;
+    double pillHeight = tray.ActualHeight();
+    bool changed =
+        !state->trayPillGeometryValid ||
+        pill.Visibility() != Visibility::Visible ||
+        std::abs(state->trayPillLeft - pillLeft) > 0.5 ||
+        std::abs(state->trayPillWidth - pillWidth) > 0.5 ||
+        std::abs(state->trayPillHeight - pillHeight) > 0.5;
+    if (!changed) {
+        return;
+    }
+
+    wuxc::Canvas::SetLeft(pill, pillLeft);
+    wuxc::Canvas::SetTop(pill, 0);
+    pill.Width(pillWidth);
+    pill.Height(pillHeight);
+    pill.Visibility(Visibility::Visible);
+    state->trayPillLeft = pillLeft;
+    state->trayPillWidth = pillWidth;
+    state->trayPillHeight = pillHeight;
+    state->trayPillGeometryValid = true;
+    RuntimeTrace(
+        L"Tray pill bounds children=%d left=%.1f right=%.1f width=%.1f "
+        L"anchor=%s",
+        visibleChildren, left, right, pillWidth, rightAnchor);
+}
+
+void UpdateTrayPillGeometry(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    try {
+        UpdateTrayPillGeometryCore(state);
+    } catch (...) {
+        RuntimeTrace(L"Tray pill geometry failed: %08X",
+                     winrt::to_hresult());
+    }
+}
+
+void ScheduleTrayPillGeometryUpdate(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    if (state->trayGeometryUpdatePending || g_unloading) {
+        return;
+    }
+    auto tray = state->trayGrid.get();
+    if (!tray) {
+        return;
+    }
+    state->trayGeometryUpdatePending = true;
+    std::weak_ptr<TaskbarVisualState> weakState = state;
+    try {
+        tray.Dispatcher().RunAsync(
+            winrt::Windows::UI::Core::CoreDispatcherPriority::Low,
+            [weakState]() {
+                if (auto state = weakState.lock()) {
+                    if (!g_unloading) {
+                        UpdateTrayPillGeometry(state);
+                    }
+                    state->trayGeometryUpdatePending = false;
+                }
+            });
+    } catch (...) {
+        state->trayGeometryUpdatePending = false;
+    }
+}
+
+void ConfigureVisualStateOnUiThread(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    RuntimeTrace(L"ConfigureVisualState begin monitor=%p", state->monitor);
+    auto root = state->rootGrid.get();
+    auto tray = state->trayGrid.get();
+    if (!root || !tray) {
+        RuntimeTrace(L"ConfigureVisualState aborted: root=%d tray=%d", !!root,
+                     !!tray);
+        return;
+    }
+    auto settings = GetSettingsSnapshot();
+    wchar_t visualValue[192];
+    _snwprintf_s(
+        visualValue, ARRAYSIZE(visualValue), _TRUNCATE,
+        L"background=#%02X%02X%02X opacity=%.3f blur=%.1f",
+        settings.desktopTintColor.R, settings.desktopTintColor.G,
+        settings.desktopTintColor.B, settings.desktopTintOpacity,
+        static_cast<double>(settings.blurAmount));
+    if (!EnsureAllowedTaskbarTarget(
+            state, L"XamlCompositionBrush", visualValue,
+            L"ConfigureVisualStateOnUiThread.RootGrid",
+            winrt::get_abi(root)) ||
+        !EnsureAllowedTaskbarTarget(
+            state, L"XamlCompositionBrush", visualValue,
+            L"ConfigureVisualStateOnUiThread.SystemTrayFrameGrid",
+            winrt::get_abi(tray))) {
+        return;
+    }
+    auto previousRootBrushController =
+        std::move(state->rootBrushController);
+    auto previousTrayBrushController =
+        std::move(state->trayBrushController);
+    auto previousFullBrushController =
+        std::move(state->fullBrushController);
+
+    UIElement rootBrushHost = root;
+    if (auto pill = state->desktopPill.get()) {
+        rootBrushHost = pill;
+    }
+    auto rootGlass = MakeCompositionGlassBrush(
+        rootBrushHost, settings.desktopTintColor,
+        settings.desktopTintOpacity, settings.blurAmount, false,
+        settings.desktopTintColor);
+    state->rootBrush = rootGlass.brush;
+    state->rootBrushController = std::move(rootGlass.controller);
+
+    UIElement trayBrushHost = tray;
+    if (auto trayPill = state->trayPill.get()) {
+        trayBrushHost = trayPill;
+    }
+    auto trayGlass = MakeCompositionGlassBrush(
+        trayBrushHost, settings.desktopTintColor,
+        settings.desktopTintOpacity, settings.blurAmount, false,
+        settings.desktopTintColor);
+    state->trayBrush = trayGlass.brush;
+    state->trayBrushController = std::move(trayGlass.controller);
+    state->rootBorderBrush = MakeBorderBrush();
+    state->trayBorderBrush = MakeBorderBrush();
+
+    if (auto pill = state->desktopPill.get()) {
+        pill.Background(state->rootBrush);
+        pill.BorderBrush(state->rootBorderBrush);
+        pill.BorderThickness({1, 1, 1, 1});
+        double radius = settings.desktopCornerRadius;
+        pill.CornerRadius({radius, radius, radius, radius});
+        UpdateDesktopPillGeometry(state);
+        root.ClearValue(wuxc::Panel::BackgroundProperty());
+        root.BorderBrush(nullptr);
+        root.BorderThickness({0, 0, 0, 0});
+    } else {
+        root.Background(state->rootBrush);
+        root.BorderBrush(state->rootBorderBrush);
+        root.BorderThickness({1, 1, 1, 1});
+    }
+    double radius = settings.desktopCornerRadius;
+    root.CornerRadius({radius, radius, radius, radius});
+    root.Margin({0, static_cast<double>(settings.desktopTopInset), 0,
+                 static_cast<double>(settings.desktopBottomInset)});
+
+    if (auto trayPill = state->trayPill.get()) {
+        trayPill.Background(state->trayBrush);
+        trayPill.BorderBrush(state->trayBorderBrush);
+        trayPill.BorderThickness({1, 1, 1, 1});
+        trayPill.CornerRadius({radius, radius, radius, radius});
+        tray.ClearValue(wuxc::Panel::BackgroundProperty());
+        tray.BorderBrush(nullptr);
+        tray.BorderThickness({0, 0, 0, 0});
+        UpdateTrayPillGeometry(state);
+    } else {
+        tray.Background(state->trayBrush);
+        tray.BorderBrush(state->trayBorderBrush);
+        tray.BorderThickness({1, 1, 1, 1});
+        tray.CornerRadius({radius, radius, radius, radius});
+    }
+    tray.Margin({12, static_cast<double>(settings.desktopTopInset), 12,
+                 static_cast<double>(settings.desktopBottomInset)});
+
+    if (auto full = state->customFullBackground) {
+        EnforceFullBackgroundGeometry(state);
+        auto adaptiveBrush = MakeFullBarBrush(
+            settings.maximizedTintColor, settings.adaptiveColor);
+        state->fullBrush = adaptiveBrush.brush;
+        state->fullBrushController = std::move(adaptiveBrush.controller);
+        RuntimeTrace(
+            L"Full bar XAML brush adaptive=%d controller=%d monitor=%p",
+            settings.adaptiveColor, !!state->fullBrushController,
+            state->monitor);
+        if (settings.adaptiveColor) {
+            if (auto latest = GetLatestAdaptiveColors(state->monitor);
+                latest && state->fullBrushController) {
+                state->fullBrushController->SetAdaptiveColors(*latest);
+            }
+        }
+        full.Fill(state->fullBrush);
+        full.Visibility(Visibility::Visible);
+    } else {
+        state->fullBrush = nullptr;
+        state->fullBrushController = nullptr;
+    }
+
+    ApplyVisualStateOnUiThread(
+        state, GetVisualMode(state->monitor, settings), false);
+    (void)previousRootBrushController;
+    (void)previousTrayBrushController;
+    (void)previousFullBrushController;
+    RuntimeTrace(L"ConfigureVisualState complete full=%d",
+                 !!state->fullBackground.get());
+}
+
+void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
+    RuntimeTrace(L"RegisterTaskbarVisuals begin trigger=%d", !!trigger);
+    if (g_unloading || !trigger || !trigger.XamlRoot()) {
+        RuntimeTrace(L"Register aborted: unloading=%d xamlRoot=%d",
+                     g_unloading.load(), trigger && !!trigger.XamlRoot());
+        return;
+    }
+    HMONITOR monitor = MonitorFromElement(trigger);
+    if (!monitor) {
+        RuntimeTrace(L"Register aborted: monitor not resolved");
+        DebugLog(L"Could not resolve monitor from taskbar element");
+        return;
+    }
+
+    auto xamlContent =
+        trigger.XamlRoot().Content().try_as<FrameworkElement>();
+    if (!xamlContent) {
+        RuntimeTrace(L"Register aborted: XamlRoot content missing");
+        return;
+    }
+
+    std::shared_ptr<TaskbarVisualState> existingStateForXamlRoot;
+    void* triggerXamlRootAbi = winrt::get_abi(trigger.XamlRoot());
+    {
+        std::lock_guard lock(g_visualsMutex);
+        for (auto it = g_visuals.begin(); it != g_visuals.end();) {
+            auto existingRoot = (*it)->rootGrid.get();
+            if (!existingRoot) {
+                it = g_visuals.erase(it);
+                continue;
+            }
+            try {
+                auto existingXamlRoot = existingRoot.XamlRoot();
+                if ((*it)->monitor == monitor && existingXamlRoot &&
+                    winrt::get_abi(existingXamlRoot) ==
+                        triggerXamlRootAbi) {
+                    existingStateForXamlRoot = *it;
+                    break;
+                }
+            } catch (...) {
+            }
+            ++it;
+        }
+    }
+    if (existingStateForXamlRoot) {
+        if (!EnsureAllowedTaskbarTarget(
+                existingStateForXamlRoot, L"XamlVisualMutation",
+                L"refresh existing taskbar geometry",
+                L"RegisterTaskbarVisuals.ExistingXamlRoot",
+                winrt::get_abi(xamlContent))) {
+            return;
+        }
+        UpdateDesktopPillGeometry(existingStateForXamlRoot);
+        UpdateTrayPillGeometry(existingStateForXamlRoot);
+        EnforceFullBackgroundGeometry(existingStateForXamlRoot);
+        auto mode = GetVisualMode(
+            existingStateForXamlRoot->monitor, GetSettingsSnapshot());
+        ApplyVisualStateOnUiThread(
+            existingStateForXamlRoot, mode, false);
+        RuntimeTrace(
+            L"Existing taskbar geometry refreshed fast mode=%d",
+            static_cast<int>(mode));
+        return;
+    }
+
+    auto taskbarFrame = FindDescendant(
+        xamlContent, [](FrameworkElement const& element) {
+            return winrt::get_class_name(element) == L"Taskbar.TaskbarFrame";
+        });
+    if (!taskbarFrame) {
+        RuntimeTrace(L"Register aborted: TaskbarFrame missing");
+        return;
+    }
+
+    auto root = FindDescendant(
+                    taskbarFrame, [](FrameworkElement const& element) {
+                        return element.Name() == L"RootGrid";
+                    })
+                    .try_as<wuxc::Grid>();
+    auto tray = FindDescendant(
+                    xamlContent, [](FrameworkElement const& element) {
+                        return element.Name() == L"SystemTrayFrameGrid";
+                    })
+                    .try_as<wuxc::Grid>();
+    auto taskbarRepeater = FindDescendant(
+        taskbarFrame, [](FrameworkElement const& element) {
+            return element.Name() == L"TaskbarFrameRepeater";
+        });
+    auto backgroundControl = FindDescendant(
+        xamlContent, [](FrameworkElement const& element) {
+            return element.Name() == L"BackgroundControl" &&
+                   winrt::get_class_name(element) ==
+                       L"Taskbar.TaskbarBackground";
+        });
+    auto fullControl = backgroundControl.try_as<wuxc::Control>();
+    auto full = backgroundControl
+                    ? FindDescendant(
+                          backgroundControl,
+                          [](FrameworkElement const& element) {
+                              return element.Name() == L"BackgroundFill";
+                          })
+                          .try_as<wuxs::Rectangle>()
+                    : nullptr;
+    auto fullStroke =
+        backgroundControl
+            ? FindDescendant(
+                  backgroundControl,
+                  [](FrameworkElement const& element) {
+                      return element.Name() == L"BackgroundStroke";
+                  })
+                  .try_as<wuxs::Rectangle>()
+            : nullptr;
+    auto fullParent =
+        full ? wuxm::VisualTreeHelper::GetParent(full).try_as<wuxc::Grid>()
+             : nullptr;
+    if (!root || !tray || !taskbarRepeater) {
+        RuntimeTrace(
+            L"Register aborted: root=%d tray=%d repeater=%d "
+            L"backgroundControl=%d full=%d",
+            !!root, !!tray, !!taskbarRepeater, !!backgroundControl, !!full);
+        DebugLog(L"Taskbar visual targets are incomplete");
+        return;
+    }
+
+    void* rootAbi = winrt::get_abi(root);
+    std::shared_ptr<TaskbarVisualState> existingState;
+    {
+        std::lock_guard lock(g_visualsMutex);
+        for (auto it = g_visuals.begin(); it != g_visuals.end();) {
+            auto existingRoot = (*it)->rootGrid.get();
+            if (!existingRoot) {
+                it = g_visuals.erase(it);
+            } else {
+                if (winrt::get_abi(existingRoot) == rootAbi) {
+                    existingState = *it;
+                    break;
+                }
+                ++it;
+            }
+        }
+    }
+    if (existingState) {
+        if (!EnsureAllowedTaskbarTarget(
+                existingState, L"XamlVisualMutation",
+                L"refresh existing taskbar geometry",
+                L"RegisterTaskbarVisuals.ExistingRootGrid", rootAbi)) {
+            return;
+        }
+        UpdateDesktopPillGeometry(existingState);
+        UpdateTrayPillGeometry(existingState);
+        EnforceFullBackgroundGeometry(existingState);
+        auto mode = GetVisualMode(
+            existingState->monitor, GetSettingsSnapshot());
+        ApplyVisualStateOnUiThread(existingState, mode, false);
+        RuntimeTrace(L"Existing taskbar geometry refreshed mode=%d",
+                     static_cast<int>(mode));
+        return;
+    }
+
+    HWND taskbarWnd = GetTaskbarForMonitor(monitor);
+    if (!ValidateWindowOperation(
+            L"XamlVisualRegistration", taskbarWnd,
+            L"capture taskbar XAML visual tree",
+            L"RegisterTaskbarVisuals.NewState", rootAbi)) {
+        return;
+    }
+
+    auto state = std::make_shared<TaskbarVisualState>();
+    state->monitor = monitor;
+    state->taskbarWnd = taskbarWnd;
+    state->rootGrid = winrt::make_weak(root);
+    state->trayGrid = winrt::make_weak(tray);
+    state->taskbarRepeater = winrt::make_weak(taskbarRepeater);
+
+    if (full && fullParent) {
+        wuxs::Rectangle customFull;
+        customFull.Name(L"AdaptiveTaskbarFullBar");
+        customFull.IsHitTestVisible(false);
+        customFull.HorizontalAlignment(HorizontalAlignment::Stretch);
+        customFull.VerticalAlignment(VerticalAlignment::Stretch);
+        customFull.Opacity(0);
+        uint32_t fullIndex = 0;
+        if (fullParent.Children().IndexOf(full, fullIndex)) {
+            fullParent.Children().InsertAt(fullIndex + 1, customFull);
+        } else {
+            fullParent.Children().Append(customFull);
+        }
+        state->customFullBackground = customFull;
+    }
+
+    wuxc::Border desktopPill;
+    desktopPill.Name(L"AdaptiveTaskbarDesktopPill");
+    desktopPill.IsHitTestVisible(false);
+    desktopPill.HorizontalAlignment(HorizontalAlignment::Left);
+    desktopPill.VerticalAlignment(VerticalAlignment::Stretch);
+    desktopPill.UseLayoutRounding(true);
+    desktopPill.Visibility(Visibility::Collapsed);
+    wuxm::TranslateTransform desktopPillTransform;
+    desktopPill.RenderTransform(desktopPillTransform);
+    root.Children().InsertAt(0, desktopPill);
+    state->desktopPill = winrt::make_weak(desktopPill);
+    state->desktopPillTransform = desktopPillTransform;
+
+    wuxc::Canvas trayPillLayer;
+    trayPillLayer.Name(L"AdaptiveTaskbarTrayPillLayer");
+    trayPillLayer.IsHitTestVisible(false);
+    trayPillLayer.HorizontalAlignment(HorizontalAlignment::Stretch);
+    trayPillLayer.VerticalAlignment(VerticalAlignment::Stretch);
+    wuxc::Grid::SetColumnSpan(
+        trayPillLayer,
+        std::max<int32_t>(
+            1, static_cast<int32_t>(tray.ColumnDefinitions().Size())));
+    wuxc::Grid::SetRowSpan(
+        trayPillLayer,
+        std::max<int32_t>(
+            1, static_cast<int32_t>(tray.RowDefinitions().Size())));
+    wuxc::Border trayPill;
+    trayPill.Name(L"AdaptiveTaskbarTrayPill");
+    trayPill.IsHitTestVisible(false);
+    trayPill.UseLayoutRounding(true);
+    trayPill.Visibility(Visibility::Collapsed);
+    trayPillLayer.Children().Append(trayPill);
+    tray.Children().InsertAt(0, trayPillLayer);
+    state->trayPillLayer = winrt::make_weak(trayPillLayer);
+    state->trayPill = winrt::make_weak(trayPill);
+    std::weak_ptr<TaskbarVisualState> weakState = state;
+
+    if (auto itemsRepeater =
+            taskbarRepeater.try_as<muxc::ItemsRepeater>()) {
+        state->desktopElementPreparedToken =
+            itemsRepeater.ElementPrepared(
+                [weakState](
+                    muxc::ItemsRepeater const&,
+                    muxc::ItemsRepeaterElementPreparedEventArgs const& args) {
+                    if (auto state = weakState.lock();
+                        state && !g_unloading) {
+                        RegisterDesktopRepeaterElement(
+                            state,
+                            args.Element().try_as<FrameworkElement>(), true);
+                    }
+                });
+        state->desktopElementPreparedRegistered = true;
+        state->desktopElementClearingToken =
+            itemsRepeater.ElementClearing(
+                [weakState](
+                    muxc::ItemsRepeater const&,
+                    muxc::ItemsRepeaterElementClearingEventArgs const& args) {
+                    if (auto state = weakState.lock();
+                        state && !g_unloading) {
+                        ClearDesktopRepeaterElement(
+                            state,
+                            args.Element().try_as<FrameworkElement>());
+                    }
+                });
+        state->desktopElementClearingRegistered = true;
+
+        auto source = itemsRepeater.ItemsSourceView();
+        int count = source ? source.Count() : 0;
+        for (int index = 0; index < count; index++) {
+            RegisterDesktopRepeaterElement(
+                state,
+                itemsRepeater.TryGetElement(index)
+                    .try_as<FrameworkElement>(),
+                false);
+        }
+        RuntimeTrace(L"Desktop lifecycle seeded active=%zu source=%d",
+                     state->desktopActiveElements.size(), count);
+    } else {
+        RuntimeTrace(L"TaskbarFrameRepeater is not an ItemsRepeater");
+    }
+
+    state->desktopLayoutUpdatedToken = root.LayoutUpdated(
+        [weakState](winrt::Windows::Foundation::IInspectable const&,
+                    winrt::Windows::Foundation::IInspectable const&) {
+            if (auto state = weakState.lock(); state && !g_unloading) {
+                ScheduleDesktopPillGeometryUpdate(state);
+            }
+        });
+    state->desktopLayoutUpdatedRegistered = true;
+    state->trayLayoutUpdatedToken = tray.LayoutUpdated(
+        [weakState](winrt::Windows::Foundation::IInspectable const&,
+                    winrt::Windows::Foundation::IInspectable const&) {
+            if (auto state = weakState.lock(); state && !g_unloading) {
+                ScheduleTrayPillGeometryUpdate(state);
+            }
+        });
+    state->trayLayoutUpdatedRegistered = true;
+    if (fullControl) {
+        try {
+            state->originalFullControlMargin = fullControl.Margin();
+            state->originalFullControlRadius = fullControl.CornerRadius();
+            state->fullBackgroundControl = winrt::make_weak(fullControl);
+            state->fullControlStateCaptured = true;
+        } catch (...) {
+            DebugLog(L"Could not capture BackgroundControl state: %08X",
+                     winrt::to_hresult());
+        }
+    }
+    if (full) {
+        state->fullBackground = winrt::make_weak(full);
+    }
+    if (fullParent) {
+        state->fullBackgroundParent = winrt::make_weak(fullParent);
+    }
+    if (fullStroke) {
+        state->fullBackgroundStroke = winrt::make_weak(fullStroke);
+    }
+    state->originalRootBackground = root.Background();
+    state->originalRootBorder = root.BorderBrush();
+    state->originalRootMargin = root.Margin();
+    state->originalRootRadius = root.CornerRadius();
+    state->originalRootBorderThickness = root.BorderThickness();
+    state->originalTrayBackground = tray.Background();
+    state->originalTrayBorder = tray.BorderBrush();
+    state->originalTrayMargin = tray.Margin();
+    state->originalTrayRadius = tray.CornerRadius();
+    state->originalTrayBorderThickness = tray.BorderThickness();
+    if (full) {
+        state->originalFullFill = full.Fill();
+        state->originalFullVisibility = full.Visibility();
+        state->originalFullOpacity = full.Opacity();
+        state->originalFullMargin = full.Margin();
+        state->originalFullRadiusX = full.RadiusX();
+        state->originalFullRadiusY = full.RadiusY();
+    }
+    if (fullParent) {
+        state->originalFullParentBackground = fullParent.Background();
+        state->originalFullParentMargin = fullParent.Margin();
+        state->originalFullParentRadius = fullParent.CornerRadius();
+    }
+    if (fullStroke) {
+        state->originalFullStrokeOpacity = fullStroke.Opacity();
+    }
+    {
+        std::lock_guard lock(g_visualsMutex);
+        g_visuals.push_back(state);
+    }
+    DebugLog(
+        L"Targets root=%.1fx%.1f tray=%.1fx%.1f control=%d "
+        L"controlMargin=%.1f,%.1f,%.1f,%.1f controlRadius=%.1f "
+        L"fill=%d fillRadius=%.1f,%.1f parent=%d parentRadius=%.1f",
+        root.ActualWidth(), root.ActualHeight(), tray.ActualWidth(),
+        tray.ActualHeight(), !!fullControl,
+        fullControl ? fullControl.Margin().Left : 0,
+        fullControl ? fullControl.Margin().Top : 0,
+        fullControl ? fullControl.Margin().Right : 0,
+        fullControl ? fullControl.Margin().Bottom : 0,
+        fullControl ? fullControl.CornerRadius().TopLeft : 0, !!full,
+        full ? full.RadiusX() : 0, full ? full.RadiusY() : 0, !!fullParent,
+        fullParent ? fullParent.CornerRadius().TopLeft : 0);
+    ConfigureVisualStateOnUiThread(state);
+    RequestAdaptiveSnapshot(kSnapshotReasonRegister);
+    RuntimeTrace(
+        L"Register complete root=%.1fx%.1f tray=%.1fx%.1f control=%d full=%d",
+        root.ActualWidth(), root.ActualHeight(), tray.ActualWidth(),
+        tray.ActualHeight(), !!fullControl, !!full);
+    DebugLog(L"Registered taskbar visuals for monitor %p", monitor);
+}
+
+FrameworkElement GetFrameworkElementFromNative(void* pThis) {
+    try {
+        void* unknownPointer = reinterpret_cast<void**>(pThis) + 3;
+        winrt::Windows::Foundation::IUnknown unknown;
+        winrt::copy_from_abi(unknown, unknownPointer);
+        return unknown.try_as<FrameworkElement>();
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void QueueTaskbarScan(void* pThis) {
+    static thread_local bool pending = false;
+    if (pending || g_unloading) {
+        return;
+    }
+    try {
+        auto element = GetFrameworkElementFromNative(pThis);
+        if (!element || !element.Dispatcher()) {
+            RuntimeTrace(L"QueueTaskbarScan skipped: element=%d dispatcher=%d",
+                         !!element, element && !!element.Dispatcher());
+            return;
+        }
+        RuntimeTrace(L"QueueTaskbarScan queued class=%s name=%s",
+                     winrt::get_class_name(element).c_str(),
+                     element.Name().c_str());
+        pending = true;
+        auto weak = winrt::make_weak(element);
+        element.Dispatcher().RunAsync(
+            winrt::Windows::UI::Core::CoreDispatcherPriority::Low,
+            [weak]() {
+                pending = false;
+                if (auto element = weak.get()) {
+                    try {
+                        RuntimeTrace(L"QueueTaskbarScan dispatch executing");
+                        RegisterTaskbarVisuals(element);
+                    } catch (...) {
+                        RuntimeTrace(L"Taskbar scan exception: %08X",
+                                     winrt::to_hresult());
+                        Wh_Log(L"Taskbar scan failed: %08X",
+                               winrt::to_hresult());
+                    }
+                }
+            });
+    } catch (...) {
+        pending = false;
+    }
+}
+
+using UpdateVisualStates_t = void(WINAPI*)(void*);
+UpdateVisualStates_t TaskListButton_UpdateVisualStates_Original;
+UpdateVisualStates_t ExperienceToggleButton_UpdateVisualStates_Original;
+
+void WINAPI TaskListButton_UpdateVisualStates_Hook(void* pThis) {
+    TaskListButton_UpdateVisualStates_Original(pThis);
+    QueueTaskbarScan(pThis);
+}
+
+void WINAPI ExperienceToggleButton_UpdateVisualStates_Hook(void* pThis) {
+    ExperienceToggleButton_UpdateVisualStates_Original(pThis);
+    QueueTaskbarScan(pThis);
+}
+
+bool HookTaskbarViewSymbols(HMODULE module) {
+    RuntimeTrace(L"HookTaskbarViewSymbols module=%p", module);
+    WindhawkUtils::SYMBOL_HOOK hooks[] = {
+        {{LR"(private: void __cdecl winrt::Taskbar::implementation::TaskListButton::UpdateVisualStates(void))"},
+         &TaskListButton_UpdateVisualStates_Original,
+         TaskListButton_UpdateVisualStates_Hook},
+        {{LR"(private: void __cdecl winrt::Taskbar::implementation::ExperienceToggleButton::UpdateVisualStates(void))"},
+         &ExperienceToggleButton_UpdateVisualStates_Original,
+         ExperienceToggleButton_UpdateVisualStates_Hook,
+         true},
+    };
+    bool result = HookSymbols(module, hooks, ARRAYSIZE(hooks));
+    RuntimeTrace(L"HookTaskbarViewSymbols result=%d", result);
+    return result;
+}
+
+HMODULE GetTaskbarViewModule() {
+    HMODULE module = GetModuleHandle(L"Taskbar.View.dll");
+    return module ? module : GetModuleHandle(L"ExplorerExtensions.dll");
+}
+
+using LoadLibraryExW_t = decltype(&LoadLibraryExW);
+LoadLibraryExW_t LoadLibraryExW_Original;
+
+HMODULE WINAPI LoadLibraryExW_Hook(LPCWSTR fileName,
+                                   HANDLE file,
+                                   DWORD flags) {
+    HMODULE module = LoadLibraryExW_Original(fileName, file, flags);
+    if (module && !g_taskbarViewDllLoaded &&
+        GetTaskbarViewModule() == module &&
+        !g_taskbarViewDllLoaded.exchange(true)) {
+        if (HookTaskbarViewSymbols(module)) {
+            Wh_ApplyHookOperations();
+        }
+    }
+    return module;
+}
+
+enum WINDOWCOMPOSITIONATTRIB { WCA_ACCENT_POLICY = 19 };
+enum ACCENT_STATE {
+    ACCENT_ENABLE_GRADIENT = 1,
+    ACCENT_ENABLE_TRANSPARENTGRADIENT = 2,
+};
+struct ACCENTPOLICY {
+    ACCENT_STATE accentState;
+    UINT accentFlags;
+    COLORREF gradientColor;
+    LONG animationId;
+};
+struct WINDOWCOMPOSITIONATTRIBDATA {
+    WINDOWCOMPOSITIONATTRIB attrib;
+    void* data;
+    UINT size;
+};
+using SetWindowCompositionAttribute_t =
+    BOOL(WINAPI*)(HWND, const WINDOWCOMPOSITIONATTRIBDATA*);
+SetWindowCompositionAttribute_t pSetWindowCompositionAttribute;
+
+void ApplyTaskbarCornerPreference(HWND hWnd, bool maximized) {
+    const wchar_t* value =
+        maximized ? L"DWMWCP_DONOTROUND" : L"DWMWCP_DEFAULT";
+    if (!ValidateWindowOperation(
+            L"DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE)", hWnd,
+            value, L"ApplyTaskbarCornerPreference")) {
+        return;
+    }
+
+    DWM_WINDOW_CORNER_PREFERENCE cornerPreference =
+        maximized ? DWMWCP_DONOTROUND : DWMWCP_DEFAULT;
+    HRESULT cornerResult = DwmSetWindowAttribute(
+        hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPreference,
+        sizeof(cornerPreference));
+    RuntimeTrace(L"DWM corner preference visible=%d result=%08X",
+                 maximized, cornerResult);
+}
+
+void ApplyNativeBackdrop(HWND hWnd, bool visible) {
+    const wchar_t* value =
+        visible ? L"ACCENT_ENABLE_GRADIENT"
+                : L"ACCENT_ENABLE_TRANSPARENTGRADIENT";
+    if (!ValidateWindowOperation(
+            L"SetWindowCompositionAttribute(WCA_ACCENT_POLICY)", hWnd,
+            value, L"ApplyNativeBackdrop")) {
+        return;
+    }
+
+    ApplyTaskbarCornerPreference(hWnd, visible);
+
+    if (!pSetWindowCompositionAttribute) {
+        return;
+    }
+    auto settings = GetSettingsSnapshot();
+    auto color = settings.maximizedTintColor;
+    BYTE alpha = visible ? 0xFF : 0;
+    COLORREF gradient =
+        color.R | (color.G << 8) | (color.B << 16) | (alpha << 24);
+    ACCENTPOLICY policy{
+        visible ? ACCENT_ENABLE_GRADIENT
+                : ACCENT_ENABLE_TRANSPARENTGRADIENT,
+        visible ? 0u : 0x13u, gradient, 0};
+    WINDOWCOMPOSITIONATTRIBDATA data{WCA_ACCENT_POLICY, &policy,
+                                     sizeof(policy)};
+    BOOL result = pSetWindowCompositionAttribute(hWnd, &data);
+    RuntimeTrace(
+        L"[TaskbarMorph] OperationResult="
+        L"SetWindowCompositionAttribute(WCA_ACCENT_POLICY) HWND=%p "
+        L"Result=%d Caller=ApplyNativeBackdrop",
+        hWnd, result);
+}
+
+using GetWindowBand_t = BOOL(WINAPI*)(HWND, DWORD*);
+GetWindowBand_t pGetWindowBand;
+
+bool IsMultitaskingViewWindow(HWND hWnd) {
+    DWORD processId = 0;
+    DWORD threadId = GetWindowThreadProcessId(hWnd, &processId);
+    if (!threadId || processId != GetCurrentProcessId()) {
+        return false;
+    }
+    if (pGetWindowBand) {
+        DWORD band = 0;
+        if (!pGetWindowBand(hWnd, &band) || band != 5) {
+            return false;
+        }
+    }
+    HANDLE thread =
+        OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, threadId);
+    if (!thread) {
+        return false;
+    }
+    PWSTR description = nullptr;
+    bool result =
+        SUCCEEDED(GetThreadDescription(thread, &description)) && description &&
+        wcscmp(description, L"MultitaskingView") == 0;
+    if (description) {
+        LocalFree(description);
+    }
+    CloseHandle(thread);
+    return result;
+}
+
+void ProcessMonitorChanges(const std::vector<MonitorState::Change>& changes) {
+    if (IsSpecialViewActive()) {
+        return;
+    }
+    for (const auto& change : changes) {
+        DebugLog(L"Monitor %p scene=%d", change.monitor,
+                 static_cast<int>(change.scene));
+        RuntimeTrace(L"Monitor scene monitor=%p scene=%d",
+                     change.monitor, static_cast<int>(change.scene));
+        UpdateVisualsForMonitor(change.monitor, true);
+    }
+}
+
+void UpdateSpecialViewReason(unsigned reason, bool active) {
+    unsigned previous = active
+                            ? g_specialViewReasons.fetch_or(
+                                  reason, std::memory_order_acq_rel)
+                            : g_specialViewReasons.fetch_and(
+                                  ~reason, std::memory_order_acq_rel);
+    unsigned current = active ? previous | reason : previous & ~reason;
+    if ((previous == 0) != (current == 0)) {
+        UpdateAllVisuals(true);
+        if (current == 0) {
+            RequestSceneReconcile(
+                L"special-view-exit", kSnapshotReasonRestore,
+                GetForegroundWindow());
+        }
+    }
+}
+
+const wchar_t* SceneObjectEventName(DWORD event) {
+    switch (event) {
+        case EVENT_OBJECT_CREATE:
+            return L"create";
+        case EVENT_OBJECT_DESTROY:
+            return L"destroy";
+        case EVENT_OBJECT_SHOW:
+            return L"show";
+        case EVENT_OBJECT_HIDE:
+            return L"hide";
+        case EVENT_OBJECT_LOCATIONCHANGE:
+            return L"location";
+        case EVENT_OBJECT_CLOAKED:
+            return L"cloak";
+        case EVENT_OBJECT_UNCLOAKED:
+            return L"uncloak";
+        default:
+            return L"object";
+    }
+}
+
+void CALLBACK WinEventProc(HWINEVENTHOOK,
+                           DWORD event,
+                           HWND hWnd,
+                           LONG objectId,
+                           LONG,
+                           DWORD,
+                           DWORD) {
+    if (g_unloading || objectId != OBJID_WINDOW ||
+        (GetWindowLong(hWnd, GWL_STYLE) & WS_CHILD) ||
+        IsTaskbarWindow(hWnd)) {
+        return;
+    }
+
+    if (IsMultitaskingViewWindow(hWnd)) {
+        bool entering = event == EVENT_OBJECT_CREATE ||
+                        event == EVENT_OBJECT_SHOW ||
+                        event == EVENT_OBJECT_UNCLOAKED;
+        bool leaving = event == EVENT_OBJECT_DESTROY ||
+                       event == EVENT_OBJECT_HIDE ||
+                       event == EVENT_OBJECT_CLOAKED;
+        if (entering) {
+            UpdateSpecialViewReason(kSpecialViewMultitasking, true);
+        } else if (leaving) {
+            UpdateSpecialViewReason(kSpecialViewMultitasking, false);
+        }
+        return;
+    }
+
+    bool wasTracked = g_monitorState.IsTracked(hWnd);
+    HWND lastForeground =
+        g_lastForegroundWindow.load(std::memory_order_acquire);
+    std::vector<MonitorState::Change> changes;
+    bool tracked = false;
+    if (event == EVENT_OBJECT_DESTROY) {
+        changes = g_monitorState.Remove(hWnd);
+    } else if (event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_CLOAKED) {
+        changes = g_monitorState.Update(hWnd, false, false, nullptr);
+    } else {
+        HMONITOR monitor =
+            MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+        auto trackingState = GetWindowTrackingState(
+            hWnd, monitor, GetSettingsSnapshot());
+        tracked = trackingState.has_value();
+        changes = g_monitorState.Update(
+            hWnd, tracked, trackingState.value_or(false), monitor);
+    }
+    ProcessMonitorChanges(changes);
+    bool currentForeground = GetForegroundWindow() == hWnd;
+    bool leaving =
+        event == EVENT_OBJECT_DESTROY || event == EVENT_OBJECT_HIDE ||
+        event == EVENT_OBJECT_CLOAKED;
+    bool entering =
+        event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_SHOW ||
+        event == EVENT_OBJECT_UNCLOAKED;
+    bool sceneRelevant =
+        leaving
+            ? wasTracked || lastForeground == hWnd || currentForeground
+            : entering
+                  ? tracked || currentForeground
+                  : event == EVENT_OBJECT_LOCATIONCHANGE
+                        ? wasTracked || tracked || lastForeground == hWnd ||
+                              currentForeground
+                        : !changes.empty();
+    if (sceneRelevant) {
+        RequestSceneReconcile(
+            SceneObjectEventName(event), kSnapshotReasonRestore, hWnd,
+            lastForeground);
+    }
+}
+
+void CALLBACK PeekEventProc(HWINEVENTHOOK,
+                            DWORD event,
+                            HWND,
+                            LONG,
+                            LONG,
+                            DWORD,
+                            DWORD) {
+    bool entering = event == EVENT_SYSTEM_PEEKSTART;
+    UpdateSpecialViewReason(kSpecialViewPeek, entering);
+}
+
+void CALLBACK ForegroundEventProc(HWINEVENTHOOK,
+                                  DWORD,
+                                  HWND hWnd,
+                                  LONG,
+                                  LONG,
+                                  DWORD,
+                                  DWORD) {
+    if (g_unloading || !hWnd) {
+        return;
+    }
+    bool taskbarForeground = IsTaskbarWindow(hWnd);
+    WCHAR foregroundClass[64]{};
+    GetClassName(hWnd, foregroundClass, ARRAYSIZE(foregroundClass));
+    bool shellForeground =
+        hWnd == GetShellWindow() ||
+        _wcsicmp(foregroundClass, L"Progman") == 0 ||
+        _wcsicmp(foregroundClass, L"WorkerW") == 0;
+    if (taskbarForeground || shellForeground) {
+        UpdateSpecialViewReason(
+            kSpecialViewDesktop,
+            !g_monitorState.HasVisibleTrackedWindow());
+        return;
+    }
+    UpdateSpecialViewReason(kSpecialViewDesktop, false);
+    HWND previousForeground =
+        g_lastForegroundWindow.exchange(hWnd, std::memory_order_acq_rel);
+
+    HMONITOR monitor =
+        MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+    auto trackingState = GetWindowTrackingState(
+        hWnd, monitor, GetSettingsSnapshot());
+    bool tracked = trackingState.has_value();
+    auto changes = g_monitorState.Update(
+        hWnd, tracked, trackingState.value_or(false), monitor);
+    if (tracked) {
+        g_monitorState.MarkForeground(hWnd);
+    }
+    ProcessMonitorChanges(changes);
+    RequestSceneReconcile(
+        L"foreground", kSnapshotReasonForeground, hWnd,
+        previousForeground);
+}
+
+void CALLBACK MinimizeEventProc(HWINEVENTHOOK,
+                                DWORD event,
+                                HWND hWnd,
+                                LONG,
+                                LONG,
+                                DWORD,
+                                DWORD) {
+    if (g_unloading || !hWnd || IsTaskbarWindow(hWnd)) {
+        return;
+    }
+    HMONITOR monitor =
+        MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+    std::optional<bool> trackingState;
+    if (event == EVENT_SYSTEM_MINIMIZEEND) {
+        trackingState = GetWindowTrackingState(
+            hWnd, monitor, GetSettingsSnapshot());
+    }
+    bool tracked = trackingState.has_value();
+    auto changes = g_monitorState.Update(
+        hWnd, tracked, trackingState.value_or(false), monitor);
+    if (tracked && GetForegroundWindow() == hWnd) {
+        g_monitorState.MarkForeground(hWnd);
+    }
+    ProcessMonitorChanges(changes);
+    if (event == EVENT_SYSTEM_MINIMIZESTART) {
+        // Resolve the newly revealed foreground after the worker's existing
+        // coalescing delay instead of keeping the minimized window's tint.
+        RequestSceneReconcile(
+            L"minimize-start", kSnapshotReasonForeground, hWnd);
+    } else if (event == EVENT_SYSTEM_MINIMIZEEND) {
+        RequestSceneReconcile(
+            L"minimize-end", kSnapshotReasonRestore, hWnd);
+    }
+}
+
+void CALLBACK NameChangeEventProc(HWINEVENTHOOK,
+                                  DWORD,
+                                  HWND hWnd,
+                                  LONG objectId,
+                                  LONG,
+                                  DWORD,
+                                  DWORD) {
+    if (g_unloading || objectId != OBJID_WINDOW || !hWnd ||
+        hWnd != GetForegroundWindow() ||
+        (GetWindowLong(hWnd, GWL_STYLE) & WS_CHILD) ||
+        IsTaskbarWindow(hWnd)) {
+        return;
+    }
+    HMONITOR monitor =
+        MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+    auto settings = GetSettingsSnapshot();
+    if (IsWindowCandidate(hWnd, settings) &&
+        UsesAdaptiveFullBar(monitor, settings)) {
+        RequestSceneReconcile(
+            L"title", kSnapshotReasonTitle, hWnd);
+    }
+}
+
+std::atomic<HANDLE> g_eventThread = nullptr;
+HANDLE g_eventThreadReady = nullptr;
+
+DWORD WINAPI EventThreadProc(void*) {
+    MSG message;
+    PeekMessage(&message, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+    SetEvent(g_eventThreadReady);
+
+    HWINEVENTHOOK objectHook1 =
+        SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, nullptr,
+                        WinEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+    HWINEVENTHOOK objectHook2 = SetWinEventHook(
+        EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr,
+        WinEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+    HWINEVENTHOOK objectHook3 =
+        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr,
+                        WinEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+    HWINEVENTHOOK peekHook =
+        SetWinEventHook(EVENT_SYSTEM_PEEKSTART, EVENT_SYSTEM_PEEKEND, nullptr,
+                        PeekEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+    HWINEVENTHOOK foregroundHook =
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+                        nullptr, ForegroundEventProc, 0, 0,
+                        WINEVENT_OUTOFCONTEXT);
+    HWINEVENTHOOK minimizeHook =
+        SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND,
+                        nullptr, MinimizeEventProc, 0, 0,
+                        WINEVENT_OUTOFCONTEXT);
+    HWINEVENTHOOK nameChangeHook =
+        SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE,
+                        nullptr, NameChangeEventProc, 0, 0,
+                        WINEVENT_OUTOFCONTEXT);
+
+    while (GetMessage(&message, nullptr, 0, 0) > 0) {
+        if (!message.hwnd && message.message == WM_APP) {
+            PostQuitMessage(0);
+        }
+        TranslateMessage(&message);
+        DispatchMessage(&message);
+    }
+
+    if (objectHook1) UnhookWinEvent(objectHook1);
+    if (objectHook2) UnhookWinEvent(objectHook2);
+    if (objectHook3) UnhookWinEvent(objectHook3);
+    if (peekHook) UnhookWinEvent(peekHook);
+    if (foregroundHook) UnhookWinEvent(foregroundHook);
+    if (minimizeHook) UnhookWinEvent(minimizeHook);
+    if (nameChangeHook) UnhookWinEvent(nameChangeHook);
+    return 0;
+}
+
+void PopulateMonitorState() {
+    g_monitorState.Clear();
+    g_lastForegroundWindow.store(
+        GetForegroundWindow(), std::memory_order_release);
+    EnumWindows(
+        [](HWND hWnd, LPARAM) -> BOOL {
+            HMONITOR monitor =
+                MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+            auto trackingState = GetWindowTrackingState(
+                hWnd, monitor, GetSettingsSnapshot());
+            if (trackingState) {
+                g_monitorState.Update(
+                    hWnd, true, *trackingState, monitor);
+            }
+            return TRUE;
+        },
+        0);
+    g_monitorState.MarkForeground(GetForegroundWindow());
+}
+
+void RestoreVisualOnUiThread(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    auto diagnosticRoot = state ? state->rootGrid.get() : nullptr;
+    if (!EnsureAllowedTaskbarTarget(
+            state, L"XamlVisualRestore",
+            L"restore properties captured by Adaptive Taskbar Morph",
+            L"RestoreVisualOnUiThread",
+            diagnosticRoot ? winrt::get_abi(diagnosticRoot) : nullptr)) {
+        return;
+    }
+    if (state->storyboard) {
+        state->storyboard.Stop();
+        state->storyboard = nullptr;
+    }
+    if (state->desktopGeometryStoryboard) {
+        state->desktopGeometryStoryboard.Stop();
+        state->desktopGeometryStoryboard = nullptr;
+    }
+    if (auto itemsRepeater =
+            state->taskbarRepeater.get().try_as<muxc::ItemsRepeater>()) {
+        if (state->desktopElementPreparedRegistered) {
+            try {
+                itemsRepeater.ElementPrepared(
+                    state->desktopElementPreparedToken);
+            } catch (...) {
+            }
+            state->desktopElementPreparedRegistered = false;
+        }
+        if (state->desktopElementClearingRegistered) {
+            try {
+                itemsRepeater.ElementClearing(
+                    state->desktopElementClearingToken);
+            } catch (...) {
+            }
+            state->desktopElementClearingRegistered = false;
+        }
+    }
+    state->desktopActiveElements.clear();
+    state->desktopPillTransform = nullptr;
+    if (auto root = state->rootGrid.get()) {
+        if (state->desktopLayoutUpdatedRegistered) {
+            try {
+                root.LayoutUpdated(state->desktopLayoutUpdatedToken);
+            } catch (...) {
+            }
+            state->desktopLayoutUpdatedRegistered = false;
+        }
+        if (auto pill = state->desktopPill.get()) {
+            uint32_t pillIndex = 0;
+            if (root.Children().IndexOf(pill, pillIndex)) {
+                root.Children().RemoveAt(pillIndex);
+            }
+        }
+        root.Background(state->originalRootBackground);
+        root.BorderBrush(state->originalRootBorder);
+        root.Margin(state->originalRootMargin);
+        root.CornerRadius(state->originalRootRadius);
+        root.BorderThickness(state->originalRootBorderThickness);
+    }
+    if (auto tray = state->trayGrid.get()) {
+        if (state->trayLayoutUpdatedRegistered) {
+            try {
+                tray.LayoutUpdated(state->trayLayoutUpdatedToken);
+            } catch (...) {
+            }
+            state->trayLayoutUpdatedRegistered = false;
+        }
+        if (auto layer = state->trayPillLayer.get()) {
+            uint32_t layerIndex = 0;
+            if (tray.Children().IndexOf(layer, layerIndex)) {
+                tray.Children().RemoveAt(layerIndex);
+            }
+        }
+        tray.Background(state->originalTrayBackground);
+        tray.BorderBrush(state->originalTrayBorder);
+        tray.Margin(state->originalTrayMargin);
+        tray.CornerRadius(state->originalTrayRadius);
+        tray.BorderThickness(state->originalTrayBorderThickness);
+    }
+    if (state->fullControlStateCaptured) {
+        if (auto control = state->fullBackgroundControl.get()) {
+            try {
+                control.Margin(state->originalFullControlMargin);
+            } catch (...) {
+            }
+            try {
+                control.CornerRadius(state->originalFullControlRadius);
+            } catch (...) {
+            }
+        }
+    }
+    if (auto full = state->fullBackground.get()) {
+        full.Fill(state->originalFullFill);
+        full.Visibility(state->originalFullVisibility);
+        full.Opacity(state->originalFullOpacity);
+        full.Margin(state->originalFullMargin);
+        full.RadiusX(state->originalFullRadiusX);
+        full.RadiusY(state->originalFullRadiusY);
+    }
+    if (auto parent = state->fullBackgroundParent.get()) {
+        if (auto customFull = state->customFullBackground) {
+            uint32_t customFullIndex = 0;
+            if (parent.Children().IndexOf(customFull, customFullIndex)) {
+                parent.Children().RemoveAt(customFullIndex);
+            }
+        }
+        if (state->originalFullParentBackground) {
+            parent.Background(state->originalFullParentBackground);
+        } else {
+            parent.ClearValue(wuxc::Panel::BackgroundProperty());
+        }
+        parent.Margin(state->originalFullParentMargin);
+        parent.CornerRadius(state->originalFullParentRadius);
+    }
+    if (auto stroke = state->fullBackgroundStroke.get()) {
+        stroke.Opacity(state->originalFullStrokeOpacity);
+    }
+    if (state->nativeFallbackActive) {
+        ApplyNativeBackdrop(state->taskbarWnd, false);
+    }
+    state->rootBrush = nullptr;
+    state->trayBrush = nullptr;
+    state->fullBrush = nullptr;
+    state->customFullBackground = nullptr;
+    state->rootBrushController = nullptr;
+    state->trayBrushController = nullptr;
+    state->fullBrushController = nullptr;
+}
+
+BOOL Wh_ModInit() {
+    LoadSettings();
+    ResetRuntimeTrace();
+    RuntimeTrace(L"Wh_ModInit begin");
+    Wh_Log(L"Initializing");
+    PopulateMonitorState();
+
+    HMODULE user32 =
+        LoadLibraryEx(L"user32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    pSetWindowCompositionAttribute =
+        reinterpret_cast<SetWindowCompositionAttribute_t>(
+            GetProcAddress(user32, "SetWindowCompositionAttribute"));
+    pGetWindowBand =
+        reinterpret_cast<GetWindowBand_t>(GetProcAddress(user32,
+                                                         "GetWindowBand"));
+
+    if (HMODULE module = GetTaskbarViewModule()) {
+        RuntimeTrace(L"Taskbar view module already loaded: %p", module);
+        g_taskbarViewDllLoaded = true;
+        if (!HookTaskbarViewSymbols(module)) {
+            RuntimeTrace(L"Wh_ModInit failed: symbol hook");
+            Wh_Log(L"Failed to hook Taskbar.View symbols");
+            return FALSE;
+        }
+    } else {
+        RuntimeTrace(L"Taskbar view module not loaded; hooking LoadLibraryExW");
+        HMODULE kernelBase = GetModuleHandle(L"kernelbase.dll");
+        auto loadLibraryEx = reinterpret_cast<LoadLibraryExW_t>(
+            GetProcAddress(kernelBase, "LoadLibraryExW"));
+        WindhawkUtils::SetFunctionHook(loadLibraryEx, LoadLibraryExW_Hook,
+                                       &LoadLibraryExW_Original);
+    }
+
+    g_eventThreadReady = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    if (!g_eventThreadReady) {
+        RuntimeTrace(L"Wh_ModInit failed: event thread ready event");
+        return FALSE;
+    }
+
+    HANDLE eventThread =
+        CreateThread(nullptr, 0, EventThreadProc, nullptr, 0, nullptr);
+    if (!eventThread) {
+        RuntimeTrace(L"Wh_ModInit failed: event thread");
+        CloseHandle(g_eventThreadReady);
+        g_eventThreadReady = nullptr;
+        return FALSE;
+    }
+
+    g_eventThread = eventThread;
+    WaitForSingleObject(g_eventThreadReady, INFINITE);
+    CloseHandle(g_eventThreadReady);
+    g_eventThreadReady = nullptr;
+    if (!StartAdaptiveSnapshotWorker()) {
+        RuntimeTrace(L"Adaptive snapshot worker could not be started");
+        Wh_Log(L"Adaptive snapshot worker could not be started");
+    }
+    RuntimeTrace(L"Wh_ModInit complete");
+    return TRUE;
+}
+
+void Wh_ModAfterInit() {
+    RuntimeTrace(L"Wh_ModAfterInit");
+    UpdateAllVisuals(false);
+    RequestAdaptiveSnapshot(kSnapshotReasonRegister);
+}
+
+void Wh_ModSettingsChanged() {
+    LoadSettings();
+    ResetRuntimeTrace();
+    RuntimeTrace(L"Wh_ModSettingsChanged");
+    PopulateMonitorState();
+    std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
+    {
+        std::lock_guard lock(g_visualsMutex);
+        visuals = g_visuals;
+    }
+    for (auto& state : visuals) {
+        if (auto root = state->rootGrid.get()) {
+            auto dispatcher = root.Dispatcher();
+            std::weak_ptr<TaskbarVisualState> weak = state;
+            dispatcher.RunAsync(
+                winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
+                [weak]() {
+                    if (auto state = weak.lock()) {
+                        ConfigureVisualStateOnUiThread(state);
+                    }
+                });
+        }
+    }
+    RequestAdaptiveSnapshot(kSnapshotReasonSettings);
+}
+
+void Wh_ModUninit() {
+    RuntimeTrace(L"Wh_ModUninit");
+    Wh_Log(L"Uninitializing");
+    g_unloading = true;
+    StopAdaptiveSnapshotWorker();
+
+    HANDLE eventThread = g_eventThread.exchange(nullptr);
+    if (eventThread) {
+        PostThreadMessage(GetThreadId(eventThread), WM_APP, 0, 0);
+        WaitForSingleObject(eventThread, INFINITE);
+        CloseHandle(eventThread);
+    }
+
+    std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
+    {
+        std::lock_guard lock(g_visualsMutex);
+        visuals = std::move(g_visuals);
+    }
+    for (auto& state : visuals) {
+        if (auto root = state->rootGrid.get()) {
+            auto dispatcher = root.Dispatcher();
+            if (dispatcher.HasThreadAccess()) {
+                RestoreVisualOnUiThread(state);
+            } else {
+                try {
+                    dispatcher
+                        .RunAsync(
+                            winrt::Windows::UI::Core::CoreDispatcherPriority::
+                                Normal,
+                            [state]() { RestoreVisualOnUiThread(state); })
+                        .get();
+                } catch (...) {
+                }
+            }
+        } else if (state->nativeFallbackActive) {
+            ApplyNativeBackdrop(state->taskbarWnd, false);
+        }
+    }
+    g_monitorState.Clear();
+    CloseRuntimeTrace();
+}
+
+#endif  // ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST

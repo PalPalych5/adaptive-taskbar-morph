@@ -1,0 +1,6 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Windhawk mod discussions
+    url: https://github.com/ramensoftware/windhawk-mods/discussions
+    about: General Windhawk questions and requests unrelated to this mod
+

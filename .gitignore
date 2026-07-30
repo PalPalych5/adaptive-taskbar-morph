@@ -1,0 +1,49 @@
+# Local Windhawk builds and installed-module evidence
+*.dll
+*.exe
+.windhawk-*
+.adaptive-taskbar-morph-*
+
+# Local research archive and runtime traces
+.local/
+*.log
+*.csv
+*.reg
+load-test-*.txt
+desktopLayoutUpdatedToken
+/WINDHAWK-XRAY-INVESTIGATION.md
+
+# Raw development captures and per-version reports
+/taskbar-*.png
+/v0*.png
+/verification-v*.md
+
+# Local prototype source, research notes, and legacy verification scripts
+/mods/morphing-frostyglass-taskbar.wh.cpp
+/docs/superpowers/
+/tools/build-production.ps1
+/tools/capture-taskbar.ps1
+/tools/capture-v*.ps1
+/tools/diagnose-live.ps1
+/tools/extract-windhawk-compiler-source.ps1
+/tools/inspect-foreground.ps1
+/tools/install-editor-source.cmd
+/tools/install-live-*
+/tools/restart-explorer.ps1
+/tools/rollback-live-*
+/tools/run-adaptive-load-test.ps1
+/tools/test-adaptive-window.ps1
+/tools/test-v*.ps1
+/tools/toggle-*.ps1
+/tools/verify-live*
+/tools/verify-v*.ps1
+
+# Editor and OS files
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
+
+# Local agent planning artifacts
+.superpowers/
+docs/superpowers/plans/

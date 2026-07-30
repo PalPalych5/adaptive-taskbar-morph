@@ -1,0 +1,73 @@
+name: Bug report
+description: Report incorrect taskbar state, visuals, crashes, or performance
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Disable other taskbar background and geometry mods before reproducing.
+        Do not include private paths or unrelated Windhawk logs.
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      placeholder: Windows 11 24H2, build 26100.x
+    validations:
+      required: true
+  - type: input
+    id: windhawk
+    attributes:
+      label: Windhawk and mod versions
+      placeholder: Windhawk 1.7.3, Adaptive Taskbar Morph 1.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: displays
+    attributes:
+      label: Displays
+      description: Monitor count, resolutions, DPI/scaling, and taskbar location
+    validations:
+      required: true
+  - type: dropdown
+    id: scene
+    attributes:
+      label: Affected scene
+      options:
+        - Desktop
+        - Windowed
+        - Maximized
+        - Transition between scenes
+        - Unload or settings change
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Select preset…
+        2. Open or maximize…
+        3. Observe…
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other Explorer and taskbar customizations
+      description: List enabled Windhawk mods and external taskbar tools
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots and relevant logs
+      description: Enable Advanced → Debug logging only while reproducing
+
