@@ -42,11 +42,11 @@ foreach ($relativePath in $requiredFiles) {
 
 $source = Get-Content -LiteralPath $sourcePath -Raw
 $requiredSourcePatterns = @(
-    '(?m)^// @id\s+adaptive-taskbar-morph$',
-    '(?m)^// @name\s+Adaptive Taskbar Morph$',
-    '(?m)^// @version\s+1\.0\.0$',
-    '(?m)^// @github\s+https://github\.com/PalPalych5$',
-    '(?m)^// @license\s+GPL-3\.0$',
+    '(?m)^// @id\s+adaptive-taskbar-morph\r?$',
+    '(?m)^// @name\s+Adaptive Taskbar Morph\r?$',
+    '(?m)^// @version\s+1\.0\.0\r?$',
+    '(?m)^// @github\s+https://github\.com/PalPalych5\r?$',
+    '(?m)^// @license\s+GPL-3\.0\r?$',
     '// ==WindhawkModReadme==',
     '// ==WindhawkModSettings==',
     '- preset: adaptiveMorph',
@@ -63,12 +63,15 @@ foreach ($pattern in $requiredSourcePatterns) {
     }
 }
 
-if ($source -match '(?m)^// @id\s+morphing-frostyglass-taskbar$') {
+if ($source -match '(?m)^// @id\s+morphing-frostyglass-taskbar\r?$') {
     throw 'Legacy mod id is present in the public metadata'
 }
 
 $officialFileName =
-    ([regex]::Match($source, '(?m)^// @id\s+([a-z0-9-]+)$')).Groups[1].Value +
+    ([regex]::Match(
+        $source,
+        '(?m)^// @id\s+([a-z0-9-]+)\r?$'
+    )).Groups[1].Value +
     '.wh.cpp'
 if ((Split-Path -Leaf $sourcePath) -ne $officialFileName) {
     throw "Source filename doesn't match mod id: $officialFileName"
