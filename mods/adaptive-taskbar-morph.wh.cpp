@@ -194,6 +194,8 @@ Windows или прозрачный фон.
 */
 // ==/WindhawkModSettings==
 
+#include <cstddef>
+
 namespace adaptive_taskbar_morph {
 
 enum class Scene {
@@ -205,6 +207,7 @@ enum class Scene {
 enum class VisualMode {
     Capsules,
     FullBar,
+    AdaptiveColorOnly,
     WindowsDefault,
     Transparent,
 };
@@ -213,16 +216,63 @@ enum class SceneMode {
     UsePreset,
     Capsules,
     FullBar,
+    AdaptiveColorOnly,
     WindowsDefault,
     Transparent,
 };
 
 enum class Preset {
     AdaptiveMorph,
+    AdaptiveColorOnly,
     Minimal,
     AlwaysCapsules,
     AlwaysFullBar,
 };
+
+enum class AdaptiveProfile {
+    Subtle,
+    Balanced,
+    Vibrant,
+};
+
+enum class TopLineStyle {
+    Neutral,
+    Adaptive,
+    AdaptiveGlow,
+    None,
+};
+
+enum class AnimationPolicy {
+    FollowWindows,
+    Always,
+    Off,
+};
+
+enum class FullscreenBehavior {
+    Ignore,
+    UseMaximized,
+};
+
+enum class ForegroundDiagnosticOverride {
+    Automatic,
+    Light,
+    Dark,
+};
+
+struct WindowSceneInput {
+    bool isWindowed{false};
+    bool isMaximized{false};
+    bool isFullscreen{false};
+    bool isExcluded{false};
+};
+
+constexpr AdaptiveProfile GetDefaultAdaptiveProfile() {
+    return AdaptiveProfile::Balanced;
+}
+
+constexpr ForegroundDiagnosticOverride GetDefaultForegroundDiagnosticOverride() {
+    return ForegroundDiagnosticOverride::Automatic;
+}
 
 constexpr wchar_t FoldTaskbarClassCharacter(wchar_t character) {
     return character >= L'A' && character <= L'Z'
@@ -253,10 +303,52 @@ constexpr bool IsAllowedTaskbarClassName(const wchar_t* className) {
 
 constexpr Scene ResolveScene(bool hasWindowed,
                              bool hasMaximized,
-                             bool specialViewActive) {
+                             bool specialViewActive,
+                             bool hasFullscreen = false,
+                             FullscreenBehavior fullscreenBehavior = FullscreenBehavior::Ignore) {
     if (specialViewActive) {
         return Scene::Desktop;
     }
+    bool effectiveMaximized =
+        hasMaximized || (hasFullscreen && fullscreenBehavior == FullscreenBehavior::UseMaximized);
+    if (effectiveMaximized) {
+        return Scene::Maximized;
+    }
+    return hasWindowed ? Scene::Windowed : Scene::Desktop;
+}
+
+constexpr Scene ResolveSceneFromInputs(
+    const WindowSceneInput* inputs,
+    size_t count,
+    bool specialViewActive = false,
+    FullscreenBehavior fullscreenBehavior = FullscreenBehavior::Ignore) {
+    if (specialViewActive || !inputs || count == 0) {
+        return Scene::Desktop;
+    }
+
+    bool hasWindowed = false;
+    bool hasMaximized = false;
+
+    for (size_t i = 0; i < count; ++i) {
+        if (inputs[i].isExcluded) {
+            continue;
+        }
+        if (inputs[i].isFullscreen) {
+            if (fullscreenBehavior == FullscreenBehavior::Ignore) {
+                continue;
+            } else if (fullscreenBehavior == FullscreenBehavior::UseMaximized) {
+                hasMaximized = true;
+                continue;
+            }
+        }
+        if (inputs[i].isMaximized) {
+            hasMaximized = true;
+        }
+        if (inputs[i].isWindowed) {
+            hasWindowed = true;
+        }
+    }
+
     if (hasMaximized) {
         return Scene::Maximized;
     }
@@ -268,10 +360,11 @@ constexpr VisualMode ResolvePresetMode(Preset preset, Scene scene) {
         case Preset::AdaptiveMorph:
             return scene == Scene::Maximized ? VisualMode::FullBar
                                              : VisualMode::Capsules;
+        case Preset::AdaptiveColorOnly:
+            return VisualMode::AdaptiveColorOnly;
         case Preset::Minimal:
-            return scene == Scene::Desktop ? VisualMode::Transparent
-                 : scene == Scene::Windowed ? VisualMode::Capsules
-                                            : VisualMode::FullBar;
+            return scene == Scene::Maximized ? VisualMode::FullBar
+                                             : VisualMode::Transparent;
         case Preset::AlwaysCapsules:
             return VisualMode::Capsules;
         case Preset::AlwaysFullBar:
@@ -290,12 +383,59 @@ constexpr VisualMode ResolveVisualMode(Preset preset,
             return VisualMode::Capsules;
         case SceneMode::FullBar:
             return VisualMode::FullBar;
+        case SceneMode::AdaptiveColorOnly:
+            return VisualMode::AdaptiveColorOnly;
         case SceneMode::WindowsDefault:
             return VisualMode::WindowsDefault;
         case SceneMode::Transparent:
             return VisualMode::Transparent;
     }
     return ResolvePresetMode(preset, scene);
+}
+
+constexpr bool UsesAdaptiveBackground(VisualMode mode, bool isFullBarAdaptive = true) {
+    switch (mode) {
+        case VisualMode::AdaptiveColorOnly:
+            return true;
+        case VisualMode::FullBar:
+            return isFullBarAdaptive;
+        case VisualMode::Capsules:
+        case VisualMode::WindowsDefault:
+        case VisualMode::Transparent:
+            return false;
+    }
+    return false;
+}
+
+constexpr bool UsesAdaptiveLine(TopLineStyle style, VisualMode mode) {
+    if (mode == VisualMode::WindowsDefault) {
+        return false;
+    }
+    return style == TopLineStyle::Adaptive || style == TopLineStyle::AdaptiveGlow;
+}
+
+constexpr bool UsesAdaptiveForeground(VisualMode mode,
+                                       bool isAutomaticForeground = true,
+                                       bool isFullBarAdaptive = true) {
+    if (mode == VisualMode::WindowsDefault) {
+        return false;
+    }
+    if (!isAutomaticForeground) {
+        return false;
+    }
+    if (mode == VisualMode::Transparent) {
+        return true;
+    }
+    return UsesAdaptiveBackground(mode, isFullBarAdaptive);
+}
+
+constexpr bool UsesAdaptiveInput(VisualMode mode,
+                                 TopLineStyle lineStyle = TopLineStyle::Neutral,
+                                 bool isAutomaticForeground = true,
+                                 bool isFullBarAdaptive = true) {
+    return UsesAdaptiveBackground(mode, isFullBarAdaptive) ||
+           UsesAdaptiveLine(lineStyle, mode) ||
+           UsesAdaptiveForeground(mode, isAutomaticForeground, isFullBarAdaptive);
 }
 
 }  // namespace adaptive_taskbar_morph

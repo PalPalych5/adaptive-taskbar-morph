@@ -2,19 +2,29 @@ $ErrorActionPreference = 'Stop'
 
 $workspace = Split-Path -Parent $PSScriptRoot
 $compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
-$source =
-    Join-Path $workspace 'tests\adaptive-taskbar-morph-logic-tests.cpp'
-$output =
-    Join-Path $workspace '.adaptive-taskbar-morph-logic-tests.exe'
 
-& $compiler '-std=c++23' '-Wall' '-Wextra' '-Werror' '-static' `
-    $source '-o' $output
-if ($LASTEXITCODE -ne 0) {
-    throw "Logic test compilation failed with exit code $LASTEXITCODE"
+$testFiles = Get-ChildItem -Path (Join-Path $workspace 'tests') -Filter 'adaptive-taskbar-morph-*-tests.cpp' | Sort-Object Name
+
+if ($testFiles.Count -eq 0) {
+    throw "No test files matching adaptive-taskbar-morph-*-tests.cpp found in tests directory."
 }
 
-& $output
-if ($LASTEXITCODE -ne 0) {
-    throw "Logic tests failed with exit code $LASTEXITCODE"
+foreach ($file in $testFiles) {
+    $source = $file.FullName
+    $exeName = ".${file.BaseName}.exe"
+    $output = Join-Path $workspace $exeName
+
+    Write-Host "Compiling $($file.Name)..."
+    & $compiler '-std=c++23' '-Wall' '-Wextra' '-Werror' '-static' $source '-o' $output
+    if ($LASTEXITCODE -ne 0) {
+        throw "Test compilation failed for $($file.Name) with exit code $LASTEXITCODE"
+    }
+
+    Write-Host "Running $($file.Name)..."
+    & $output
+    if ($LASTEXITCODE -ne 0) {
+        throw "Test execution failed for $($file.Name) with exit code $LASTEXITCODE"
+    }
 }
 
+Write-Host "All logic tests passed successfully."
