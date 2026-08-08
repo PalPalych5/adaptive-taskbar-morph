@@ -1,0 +1,45 @@
+# Adaptive Taskbar Palette adapter template for Taskbar Styler 1.8.
+#
+# Ownership contract:
+# - Palette: Background, Opacity, IsHitTestVisible and scene crossfade.
+# - Styler: Visibility, Width/Height, Margin, Alignment, CornerRadius,
+#   BorderBrush/BorderThickness and placement of the surrounding taskbar.
+# Never assign Background or Opacity to an AdaptivePalette* surface.
+#
+# State beacon (per XamlRoot):
+#   Grid#AdaptivePaletteState Tag=0 Desktop, Tag=1 Windowed, Tag=2 Maximized.
+# Capture is optional because each scene also has distinct surface names.
+controlStyles:
+  - target: "Grid#AdaptivePaletteState"
+    styles:
+      - "Tag=>AdaptivePaletteScene"
+
+  # Disable the stock background when the adapter replaces it.
+  - target: "Rectangle#BackgroundFill"
+    styles: ["Visibility=Collapsed"]
+  - target: "Rectangle#BackgroundStroke"
+    styles: ["Visibility=Collapsed"]
+
+  # Desktop: choose Bar, or choose both Main and Tray.
+  - target: "Border#AdaptivePaletteDesktopBar"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteDesktopMain"
+    styles: ["Visibility=Visible", "Margin=0,4,0,4", "CornerRadius=12"]
+  - target: "Border#AdaptivePaletteDesktopTray"
+    styles: ["Visibility=Visible", "Margin=0,4,8,4", "CornerRadius=12"]
+
+  # Windowed.
+  - target: "Border#AdaptivePaletteWindowedBar"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteWindowedMain"
+    styles: ["Visibility=Visible", "Margin=0,2,0,2", "CornerRadius=10"]
+  - target: "Border#AdaptivePaletteWindowedTray"
+    styles: ["Visibility=Visible", "Margin=0,2,8,2", "CornerRadius=10"]
+
+  # Maximized.
+  - target: "Border#AdaptivePaletteMaximizedBar"
+    styles: ["Visibility=Visible", "Margin=0", "CornerRadius=0"]
+  - target: "Border#AdaptivePaletteMaximizedMain"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteMaximizedTray"
+    styles: ["Visibility=Collapsed"]

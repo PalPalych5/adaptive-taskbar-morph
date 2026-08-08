@@ -1,0 +1,33 @@
+# Taskbar Styler 1.8 companion rules for Adaptive Taskbar Palette.
+# Select the built-in FrostyGlass theme, then add these control styles.
+controlStyles:
+  - target: "Rectangle#BackgroundFill"
+    styles: ["Visibility=Collapsed"]
+  - target: "Rectangle#BackgroundStroke"
+    styles: ["Visibility=Collapsed"]
+  - target: "Grid#RootGrid"
+    styles: ["Background:=Transparent"]
+  - target: "Grid#SystemTrayFrameGrid"
+    styles: ["Background:=Transparent"]
+  - target: "Grid#AdaptivePaletteState"
+    styles: ["Tag=>AdaptivePaletteScene"]
+  - target: "Taskbar.TaskbarFrame"
+    styles: ["Width=Auto", "HorizontalAlignment={{AdaptivePaletteScene == 2 ? `Stretch` : `Center`}}", "MinWidth={{AdaptivePaletteScene == 2 ? 0 : 500}}", "MaxWidth={{AdaptivePaletteScene == 2 ? 10000 : 900}}", "Margin=0"]
+  - target: "Border#AdaptivePaletteDesktopBar"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteDesktopMain"
+    styles: ["Visibility=Visible", "Margin=0,0,0,4", "CornerRadius=16"]
+  - target: "Border#AdaptivePaletteDesktopTray"
+    styles: ["Visibility=Visible", "Margin=12,0,12,4", "CornerRadius=16"]
+  - target: "Border#AdaptivePaletteWindowedBar"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteWindowedMain"
+    styles: ["Visibility=Visible", "Margin=-2,0,-2,3", "CornerRadius=13"]
+  - target: "Border#AdaptivePaletteWindowedTray"
+    styles: ["Visibility=Visible", "Margin=9,0,9,3", "CornerRadius=13"]
+  - target: "Border#AdaptivePaletteMaximizedBar"
+    styles: ["Visibility=Visible", "Margin=0", "CornerRadius=0"]
+  - target: "Border#AdaptivePaletteMaximizedMain"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteMaximizedTray"
+    styles: ["Visibility=Collapsed"]

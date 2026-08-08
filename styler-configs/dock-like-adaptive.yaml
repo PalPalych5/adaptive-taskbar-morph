@@ -1,0 +1,31 @@
+# Taskbar Styler 1.8 companion rules for Adaptive Taskbar Palette.
+# Select the built-in DockLike theme, then add these control styles.
+controlStyles:
+  - target: "Rectangle#BackgroundFill"
+    styles: ["Visibility=Collapsed"]
+  - target: "Rectangle#BackgroundStroke"
+    styles: ["Visibility=Collapsed"]
+  - target: "Grid#RootGrid"
+    styles: ["Background:="]
+  - target: "Grid#SystemTrayFrameGrid"
+    styles: ["Background:="]
+  - target: "Grid#AdaptivePaletteState"
+    styles: ["Tag=>AdaptivePaletteScene"]
+  - target: "Border#AdaptivePaletteDesktopBar"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteDesktopMain"
+    styles: ["Visibility=Visible", "Margin=0,4,0,4", "CornerRadius=12"]
+  - target: "Border#AdaptivePaletteDesktopTray"
+    styles: ["Visibility=Visible", "Margin=-4,-8,-4,-8", "CornerRadius=10"]
+  - target: "Border#AdaptivePaletteWindowedBar"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteWindowedMain"
+    styles: ["Visibility=Visible", "Margin=-4,2,-4,2", "CornerRadius=10"]
+  - target: "Border#AdaptivePaletteWindowedTray"
+    styles: ["Visibility=Visible", "Margin=-6,-8,-6,-8", "CornerRadius=10"]
+  - target: "Border#AdaptivePaletteMaximizedBar"
+    styles: ["Visibility=Visible", "Margin=0", "CornerRadius=0"]
+  - target: "Border#AdaptivePaletteMaximizedMain"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteMaximizedTray"
+    styles: ["Visibility=Collapsed"]

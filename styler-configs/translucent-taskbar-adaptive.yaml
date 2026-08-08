@@ -1,0 +1,27 @@
+# Taskbar Styler 1.8 companion rules for Adaptive Taskbar Palette.
+# Palette owns Background and Opacity. Do not add those properties here.
+controlStyles:
+  - target: "Rectangle#BackgroundFill"
+    styles: ["Visibility=Collapsed"]
+  - target: "Rectangle#BackgroundStroke"
+    styles: ["Visibility=Collapsed"]
+  - target: "Grid#AdaptivePaletteState"
+    styles: ["Tag=>AdaptivePaletteScene"]
+  - target: "Border#AdaptivePaletteDesktopBar"
+    styles: ["Visibility=Visible", "Margin=18,4,18,4", "CornerRadius=14"]
+  - target: "Border#AdaptivePaletteWindowedBar"
+    styles: ["Visibility=Visible", "Margin=8,2,8,2", "CornerRadius=10"]
+  - target: "Border#AdaptivePaletteMaximizedBar"
+    styles: ["Visibility=Visible", "Margin=0", "CornerRadius=0"]
+  - target: "Border#AdaptivePaletteDesktopMain"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteDesktopTray"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteWindowedMain"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteWindowedTray"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteMaximizedMain"
+    styles: ["Visibility=Collapsed"]
+  - target: "Border#AdaptivePaletteMaximizedTray"
+    styles: ["Visibility=Collapsed"]

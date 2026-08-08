@@ -1,0 +1,47 @@
+$ErrorActionPreference = 'Stop'
+
+$workspace = Split-Path -Parent $PSScriptRoot
+$compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
+$include = 'C:\Program Files\Windhawk\Compiler\include'
+$windhawkLib = 'C:\Program Files\Windhawk\Engine\1.7.3\64\windhawk.lib'
+$source = Join-Path $workspace 'mods\adaptive-taskbar-palette.wh.cpp'
+$output = Join-Path $workspace '.adaptive-taskbar-palette-build-test.dll'
+
+$commonArguments = @(
+    '-x', 'c++',
+    '-std=c++23',
+    '-target', 'x86_64-w64-mingw32',
+    '-DUNICODE',
+    '-D_UNICODE',
+    '-DWINVER=0x0A00',
+    '-D_WIN32_WINNT=0x0A00',
+    '-D_WIN32_IE=0x0A00',
+    '-DNTDDI_VERSION=0x0A000008',
+    '-D__USE_MINGW_ANSI_STDIO=0',
+    '-DWH_MOD',
+    '-DWH_MOD_ID=L\"adaptive-taskbar-palette\"',
+    '-DWH_MOD_VERSION=L\"1.0.0\"',
+    '-include', 'windhawk_api.h',
+    "-I$include",
+    '-Wall',
+    '-Wextra',
+    '-Wno-unused-parameter',
+    '-Wno-missing-field-initializers',
+    '-Wno-cast-function-type-mismatch'
+)
+
+& $compiler @commonArguments '-Werror' '-fsyntax-only' $source
+if ($LASTEXITCODE -ne 0) {
+    throw "Strict syntax check failed with exit code $LASTEXITCODE"
+}
+
+& $compiler @commonArguments '-O2' '-shared' '-Wl,--export-all-symbols' `
+    '-Wl,--no-insert-timestamp' `
+    '-o' $output '-x' 'none' $windhawkLib '-x' 'c++' $source `
+    '-ldwmapi' '-lgdi32' '-lole32' '-loleaut32' '-lruntimeobject'
+if ($LASTEXITCODE -ne 0) {
+    throw "Production link failed with exit code $LASTEXITCODE"
+}
+
+Write-Output "Built Adaptive Taskbar Palette production DLL: $output"
+
