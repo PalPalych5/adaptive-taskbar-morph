@@ -44,7 +44,7 @@ Both surfaces use the same neutral FrostyGlass treatment:
 - real backdrop blur;
 - a restrained neutral tint;
 - a subtle low-contrast border;
-- equal top and bottom insets;
+- the original FrostyGlass bottom inset, without an extra top inset;
 - clearly rounded pill corners;
 - no opacity change on the containers that own icons or text.
 
@@ -56,8 +56,9 @@ Initial tuning target:
 
 - blur amount: `20`;
 - tint: `#303238` at `18%`;
-- top and bottom inset: `4`;
-- corner radius: `14`;
+- top inset: `0`;
+- bottom inset: `4`;
+- corner radius: `10`;
 - border thickness: `1`;
 - border alpha: no more than `24%`.
 
