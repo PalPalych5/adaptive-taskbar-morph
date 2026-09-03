@@ -11,7 +11,7 @@ if ($testFiles.Count -eq 0) {
 
 foreach ($file in $testFiles) {
     $source = $file.FullName
-    $exeName = ".${file.BaseName}.exe"
+    $exeName = ".$($file.BaseName).exe"
     $output = Join-Path $workspace $exeName
 
     Write-Host "Compiling $($file.Name)..."

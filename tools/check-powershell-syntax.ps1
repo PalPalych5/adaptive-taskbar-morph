@@ -23,7 +23,8 @@ $scripts = @(
     'verify-always-preset-captures.ps1',
     'capture-always-preset-scenes.ps1',
     'test-always-preset-fault-restoration.ps1',
-    'test-reproducible-build.ps1'
+    'test-reproducible-build.ps1',
+    'test-adaptive-property-restoration.ps1'
 )
 
 $allErrors = [Collections.Generic.List[object]]::new()

@@ -18,13 +18,44 @@ void Expect(bool condition, const char* message) {
 
 int main() {
     using adaptive_taskbar_morph::AnimationPolicy;
+    using adaptive_taskbar_morph::CapturedPropertyState;
     using adaptive_taskbar_morph::FullscreenBehavior;
+    using adaptive_taskbar_morph::PropertyRestoreAction;
     using adaptive_taskbar_morph::Preset;
     using adaptive_taskbar_morph::Scene;
     using adaptive_taskbar_morph::SceneMode;
     using adaptive_taskbar_morph::TopLineStyle;
     using adaptive_taskbar_morph::VisualMode;
     using adaptive_taskbar_morph::WindowSceneInput;
+
+    // Reversible dependency-property ownership contract.
+    CapturedPropertyState absentLocalValue;
+    Expect(absentLocalValue.Capture(false),
+           "an absent local value can be captured");
+    Expect(absentLocalValue.restoreAction == PropertyRestoreAction::ClearValue,
+           "an absent local value restores with ClearValue");
+    Expect(absentLocalValue.FinishWrite(true) &&
+               absentLocalValue.NeedsRestore(),
+           "ownership begins only after a successful write");
+    Expect(absentLocalValue.FinishRestore(true) &&
+               !absentLocalValue.NeedsRestore(),
+           "a successful restore releases ownership");
+    Expect(absentLocalValue.FinishRestore(true),
+           "a repeated restore is an idempotent no-op");
+
+    CapturedPropertyState existingLocalValue;
+    Expect(existingLocalValue.Capture(true),
+           "an existing local value can be captured");
+    Expect(existingLocalValue.restoreAction == PropertyRestoreAction::SetValue,
+           "an existing local value restores with SetValue");
+    Expect(!existingLocalValue.FinishWrite(false) &&
+               !existingLocalValue.NeedsRestore(),
+           "a failed write never claims ownership");
+
+    CapturedPropertyState unsupportedProperty;
+    Expect(!unsupportedProperty.Capture(true, false) &&
+               !unsupportedProperty.CanWrite(),
+           "an unsupported property refuses capture and writes");
 
     // Safety checks for taskbar class names
     Expect(adaptive_taskbar_morph::IsAllowedTaskbarClassName(

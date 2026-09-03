@@ -298,6 +298,64 @@ Windows или прозрачный фон.
 
 namespace adaptive_taskbar_morph {
 
+enum class PropertyRestoreAction {
+    None,
+    SetValue,
+    ClearValue,
+};
+
+struct CapturedPropertyState {
+    bool captured = false;
+    bool hasLocalValue = false;
+    bool isSupported = true;
+    bool isOwned = false;
+    PropertyRestoreAction restoreAction = PropertyRestoreAction::None;
+
+    constexpr bool Capture(bool localValueExists, bool supported = true) {
+        if (captured) {
+            return isSupported;
+        }
+
+        isSupported = supported;
+        if (!isSupported) {
+            return false;
+        }
+
+        captured = true;
+        hasLocalValue = localValueExists;
+        restoreAction = hasLocalValue ? PropertyRestoreAction::SetValue
+                                      : PropertyRestoreAction::ClearValue;
+        return true;
+    }
+
+    constexpr bool CanWrite() const {
+        return captured && isSupported;
+    }
+
+    constexpr bool FinishWrite(bool succeeded) {
+        if (!CanWrite() || !succeeded) {
+            return false;
+        }
+
+        isOwned = true;
+        return true;
+    }
+
+    constexpr bool NeedsRestore() const {
+        return captured && isSupported && isOwned;
+    }
+
+    constexpr bool FinishRestore(bool succeeded) {
+        if (!NeedsRestore()) {
+            return true;
+        }
+        if (succeeded) {
+            isOwned = false;
+        }
+        return succeeded;
+    }
+};
+
 enum class Scene {
     Desktop,
     Windowed,
@@ -765,6 +823,159 @@ namespace wge = winrt::Windows::Graphics::Effects;
 namespace wuc = winrt::Windows::UI::Composition;
 namespace wuxh = winrt::Windows::UI::Xaml::Hosting;
 namespace awge = ABI::Windows::Graphics::Effects;
+
+bool IsUnsupportedLocalExpression(wf::IInspectable const& value) {
+    if (!value) {
+        return false;
+    }
+
+    try {
+        std::wstring_view className = winrt::get_class_name(value);
+        return className.find(L"BindingExpression") != std::wstring_view::npos ||
+               className.find(L"ResourceReferenceExpression") !=
+                   std::wstring_view::npos ||
+               className.find(L"ThemeResourceExtension") !=
+                   std::wstring_view::npos;
+    } catch (...) {
+        // An opaque object that can't identify its runtime class can still be
+        // restored by identity through SetValue. Refuse only known expression
+        // objects whose SetValue round trip isn't supported by the public API.
+        return false;
+    }
+}
+
+class CapturedDependencyProperty {
+   public:
+    bool Capture(DependencyObject const& target,
+                 DependencyProperty const& property,
+                 const wchar_t* propertyName) {
+        if (m_state.captured) {
+            return m_state.isSupported;
+        }
+        if (!target || !property) {
+            m_state.isSupported = false;
+            return false;
+        }
+
+        try {
+            auto localValue = target.ReadLocalValue(property);
+            auto unsetValue = DependencyProperty::UnsetValue();
+            bool hasLocalValue =
+                winrt::get_abi(localValue) != winrt::get_abi(unsetValue);
+            if (hasLocalValue && IsUnsupportedLocalExpression(localValue)) {
+                m_state.isSupported = false;
+                return false;
+            }
+
+            m_target = winrt::make_weak(target);
+            m_property = property;
+            m_propertyName = propertyName;
+            if (hasLocalValue) {
+                m_originalLocalValue = localValue;
+            }
+            return m_state.Capture(hasLocalValue);
+        } catch (...) {
+            m_state.isSupported = false;
+            return false;
+        }
+    }
+
+    bool ApplyValue(wf::IInspectable const& value) {
+        if (!m_state.CanWrite()) {
+            return false;
+        }
+
+        try {
+            auto target = m_target.get();
+            if (!target) {
+                return false;
+            }
+            target.SetValue(m_property, value);
+            return m_state.FinishWrite(true);
+        } catch (...) {
+            return m_state.FinishWrite(false);
+        }
+    }
+
+    template <typename T>
+    bool ApplyBoxed(T const& value) {
+        return ApplyValue(winrt::box_value(value));
+    }
+
+    bool ApplyClear() {
+        if (!m_state.CanWrite()) {
+            return false;
+        }
+
+        try {
+            auto target = m_target.get();
+            if (!target) {
+                return false;
+            }
+            target.ClearValue(m_property);
+            return m_state.FinishWrite(true);
+        } catch (...) {
+            return m_state.FinishWrite(false);
+        }
+    }
+
+    bool Restore() {
+        if (!m_state.NeedsRestore()) {
+            return true;
+        }
+
+        try {
+            auto target = m_target.get();
+            if (!target) {
+                return false;
+            }
+            if (m_state.restoreAction ==
+                adaptive_taskbar_morph::PropertyRestoreAction::SetValue) {
+                target.SetValue(m_property, m_originalLocalValue);
+            } else {
+                target.ClearValue(m_property);
+            }
+            auto restoredLocalValue = target.ReadLocalValue(m_property);
+            auto unsetValue = DependencyProperty::UnsetValue();
+            bool restoredExactly =
+                m_state.restoreAction ==
+                        adaptive_taskbar_morph::PropertyRestoreAction::SetValue
+                    ? winrt::get_abi(restoredLocalValue) ==
+                          winrt::get_abi(m_originalLocalValue)
+                    : winrt::get_abi(restoredLocalValue) ==
+                          winrt::get_abi(unsetValue);
+            if (!restoredExactly) {
+                return m_state.FinishRestore(false);
+            }
+            return m_state.FinishRestore(true);
+        } catch (...) {
+            return m_state.FinishRestore(false);
+        }
+    }
+
+    bool IsSupported() const {
+        return m_state.isSupported;
+    }
+
+    bool IsOwned() const {
+        return m_state.isOwned;
+    }
+
+    bool HadLocalValue() const {
+        return m_state.hasLocalValue;
+    }
+
+    const wchar_t* Name() const {
+        return m_propertyName ? m_propertyName : L"unknown";
+    }
+
+   private:
+    winrt::weak_ref<DependencyObject> m_target;
+    DependencyProperty m_property{nullptr};
+    wf::IInspectable m_originalLocalValue{nullptr};
+    const wchar_t* m_propertyName = nullptr;
+    adaptive_taskbar_morph::CapturedPropertyState m_state;
+};
 
 constexpr wchar_t kRuntimeTracePath[] =
     L"C:\\tmp\\adaptive-taskbar-morph-runtime.log";
@@ -2822,29 +3033,27 @@ struct TaskbarVisualState {
     wuxs::Rectangle customFullBackground{nullptr};
     winrt::weak_ref<wuxc::Grid> fullBackgroundParent;
     winrt::weak_ref<wuxs::Rectangle> fullBackgroundStroke;
-    wuxm::Brush originalRootBackground{nullptr};
-    wuxm::Brush originalRootBorder{nullptr};
-    Thickness originalRootMargin{};
-    CornerRadius originalRootRadius{};
-    Thickness originalRootBorderThickness{};
-    wuxm::Brush originalTrayBackground{nullptr};
-    wuxm::Brush originalTrayBorder{nullptr};
-    Thickness originalTrayMargin{};
-    CornerRadius originalTrayRadius{};
-    Thickness originalTrayBorderThickness{};
-    Thickness originalFullControlMargin{};
-    CornerRadius originalFullControlRadius{};
-    bool fullControlStateCaptured = false;
-    wuxm::Brush originalFullFill{nullptr};
-    Visibility originalFullVisibility = Visibility::Visible;
+    CapturedDependencyProperty rootBackgroundProperty;
+    CapturedDependencyProperty rootBorderBrushProperty;
+    CapturedDependencyProperty rootBorderThicknessProperty;
+    CapturedDependencyProperty rootMarginProperty;
+    CapturedDependencyProperty rootCornerRadiusProperty;
+    CapturedDependencyProperty trayBackgroundProperty;
+    CapturedDependencyProperty trayBorderBrushProperty;
+    CapturedDependencyProperty trayBorderThicknessProperty;
+    CapturedDependencyProperty trayMarginProperty;
+    CapturedDependencyProperty trayCornerRadiusProperty;
+    CapturedDependencyProperty fullControlMarginProperty;
+    CapturedDependencyProperty fullControlCornerRadiusProperty;
+    CapturedDependencyProperty fullOpacityProperty;
+    CapturedDependencyProperty fullMarginProperty;
+    CapturedDependencyProperty fullRadiusXProperty;
+    CapturedDependencyProperty fullRadiusYProperty;
+    CapturedDependencyProperty fullParentBackgroundProperty;
+    CapturedDependencyProperty fullParentMarginProperty;
+    CapturedDependencyProperty fullStrokeOpacityProperty;
+    std::vector<CapturedDependencyProperty*> capturedProperties;
     double originalFullOpacity = 1;
-    Thickness originalFullMargin{};
-    double originalFullRadiusX = 0;
-    double originalFullRadiusY = 0;
-    wuxm::Brush originalFullParentBackground{nullptr};
-    Thickness originalFullParentMargin{};
-    CornerRadius originalFullParentRadius{};
-    double originalFullStrokeOpacity = 1;
     wuxm::Brush rootBrush{nullptr};
     wuxm::Brush rootBorderBrush{nullptr};
     wuxm::Brush trayBrush{nullptr};
@@ -2880,6 +3089,170 @@ struct TaskbarVisualState {
     adaptive_taskbar_morph::VisualMode appliedMode =
         adaptive_taskbar_morph::VisualMode::Capsules;
 };
+
+bool RestoreCapturedProperties(
+    const std::shared_ptr<TaskbarVisualState>& state) {
+    bool restored = true;
+    for (auto it = state->capturedProperties.rbegin();
+         it != state->capturedProperties.rend(); ++it) {
+        bool wasOwned = (*it)->IsOwned();
+        if (!(*it)->Restore()) {
+            restored = false;
+            RuntimeTrace(L"Property restore failed property=%s", (*it)->Name());
+        } else if (wasOwned) {
+            RuntimeTrace(L"Property restore verified property=%s",
+                         (*it)->Name());
+        }
+    }
+    return restored;
+}
+
+bool CaptureTaskbarProperty(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    CapturedDependencyProperty& captured,
+    DependencyObject const& target,
+    DependencyProperty const& property,
+    const wchar_t* propertyName) {
+    if (!captured.Capture(target, property, propertyName)) {
+        RuntimeTrace(L"Property capture unsupported property=%s", propertyName);
+        return false;
+    }
+    state->capturedProperties.push_back(&captured);
+    RuntimeTrace(L"Property captured property=%s local=%d", propertyName,
+                 captured.HadLocalValue());
+    return true;
+}
+
+bool CaptureTaskbarProperties(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    wuxc::Grid const& root,
+    wuxc::Grid const& tray,
+    wuxc::Control const& fullControl,
+    wuxs::Rectangle const& full,
+    wuxc::Grid const& fullParent,
+    wuxs::Rectangle const& fullStroke) {
+    auto capture = [&](CapturedDependencyProperty& captured,
+                       DependencyObject const& target,
+                       DependencyProperty const& property,
+                       const wchar_t* name) {
+        return CaptureTaskbarProperty(state, captured, target, property, name);
+    };
+
+    if (!capture(state->rootBackgroundProperty, root,
+                 wuxc::Panel::BackgroundProperty(), L"RootGrid.Background") ||
+        !capture(state->rootBorderBrushProperty, root,
+                 wuxc::Grid::BorderBrushProperty(), L"RootGrid.BorderBrush") ||
+        !capture(state->rootBorderThicknessProperty, root,
+                 wuxc::Grid::BorderThicknessProperty(),
+                 L"RootGrid.BorderThickness") ||
+        !capture(state->rootMarginProperty, root,
+                 FrameworkElement::MarginProperty(),
+                 L"RootGrid.Margin") ||
+        !capture(state->rootCornerRadiusProperty, root,
+                 wuxc::Grid::CornerRadiusProperty(),
+                 L"RootGrid.CornerRadius") ||
+        !capture(state->trayBackgroundProperty, tray,
+                 wuxc::Panel::BackgroundProperty(),
+                 L"SystemTrayFrameGrid.Background") ||
+        !capture(state->trayBorderBrushProperty, tray,
+                 wuxc::Grid::BorderBrushProperty(),
+                 L"SystemTrayFrameGrid.BorderBrush") ||
+        !capture(state->trayBorderThicknessProperty, tray,
+                 wuxc::Grid::BorderThicknessProperty(),
+                 L"SystemTrayFrameGrid.BorderThickness") ||
+        !capture(state->trayMarginProperty, tray,
+                 FrameworkElement::MarginProperty(),
+                 L"SystemTrayFrameGrid.Margin") ||
+        !capture(state->trayCornerRadiusProperty, tray,
+                 wuxc::Grid::CornerRadiusProperty(),
+                 L"SystemTrayFrameGrid.CornerRadius")) {
+        state->capturedProperties.clear();
+        return false;
+    }
+
+    if (fullControl &&
+        (!capture(state->fullControlMarginProperty, fullControl,
+                  FrameworkElement::MarginProperty(),
+                  L"BackgroundControl.Margin") ||
+         !capture(state->fullControlCornerRadiusProperty, fullControl,
+                  wuxc::Control::CornerRadiusProperty(),
+                  L"BackgroundControl.CornerRadius"))) {
+        state->capturedProperties.clear();
+        return false;
+    }
+
+    if (full &&
+        (!capture(state->fullOpacityProperty, full, UIElement::OpacityProperty(),
+                  L"BackgroundFill.Opacity") ||
+         !capture(state->fullMarginProperty, full,
+                  FrameworkElement::MarginProperty(),
+                  L"BackgroundFill.Margin") ||
+         !capture(state->fullRadiusXProperty, full,
+                  wuxs::Rectangle::RadiusXProperty(),
+                  L"BackgroundFill.RadiusX") ||
+         !capture(state->fullRadiusYProperty, full,
+                  wuxs::Rectangle::RadiusYProperty(),
+                  L"BackgroundFill.RadiusY"))) {
+        state->capturedProperties.clear();
+        return false;
+    }
+
+    if (fullParent &&
+        (!capture(state->fullParentBackgroundProperty, fullParent,
+                  wuxc::Panel::BackgroundProperty(),
+                  L"BackgroundFill.Parent.Background") ||
+         !capture(state->fullParentMarginProperty, fullParent,
+                  FrameworkElement::MarginProperty(),
+                  L"BackgroundFill.Parent.Margin"))) {
+        state->capturedProperties.clear();
+        return false;
+    }
+
+    if (fullStroke &&
+        !capture(state->fullStrokeOpacityProperty, fullStroke,
+                 UIElement::OpacityProperty(), L"BackgroundStroke.Opacity")) {
+        state->capturedProperties.clear();
+        return false;
+    }
+
+    return true;
+}
+
+bool ApplyCapturedValue(const std::shared_ptr<TaskbarVisualState>& state,
+                        CapturedDependencyProperty& captured,
+                        wf::IInspectable const& value) {
+    if (captured.ApplyValue(value)) {
+        return true;
+    }
+    RuntimeTrace(L"Property apply failed property=%s; rolling back",
+                 captured.Name());
+    RestoreCapturedProperties(state);
+    return false;
+}
+
+template <typename T>
+bool ApplyCapturedBoxed(const std::shared_ptr<TaskbarVisualState>& state,
+                        CapturedDependencyProperty& captured,
+                        T const& value) {
+    if (captured.ApplyBoxed(value)) {
+        return true;
+    }
+    RuntimeTrace(L"Property apply failed property=%s; rolling back",
+                 captured.Name());
+    RestoreCapturedProperties(state);
+    return false;
+}
+
+bool ClearCapturedValue(const std::shared_ptr<TaskbarVisualState>& state,
+                        CapturedDependencyProperty& captured) {
+    if (captured.ApplyClear()) {
+        return true;
+    }
+    RuntimeTrace(L"Property clear failed property=%s; rolling back",
+                 captured.Name());
+    RestoreCapturedProperties(state);
+    return false;
+}
 
 std::mutex g_visualsMutex;
 std::vector<std::shared_ptr<TaskbarVisualState>> g_visuals;
@@ -3552,7 +3925,9 @@ HMONITOR MonitorFromElement(FrameworkElement const& element) {
 
 void ApplyNativeBackdrop(HWND hWnd, bool visible);
 void ApplyTaskbarCornerPreference(HWND hWnd, bool maximized);
-void EnforceFullBackgroundGeometry(
+bool EnforceFullBackgroundGeometry(
+    const std::shared_ptr<TaskbarVisualState>& state);
+void RestoreVisualOnUiThread(
     const std::shared_ptr<TaskbarVisualState>& state);
 
 void AddOpacityAnimation(wuxa::Storyboard const& storyboard,
@@ -3574,85 +3949,65 @@ void AddOpacityAnimation(wuxa::Storyboard const& storyboard,
 
 void RestoreOriginalVisualProperties(
     const std::shared_ptr<TaskbarVisualState>& state) {
-    auto root = state->rootGrid.get();
-    auto tray = state->trayGrid.get();
-    if (!root || !tray) {
-        return;
-    }
-
-    root.Background(state->originalRootBackground);
-    root.BorderBrush(state->originalRootBorder);
-    root.BorderThickness(state->originalRootBorderThickness);
-    root.Margin(state->originalRootMargin);
-    root.CornerRadius(state->originalRootRadius);
-    tray.Background(state->originalTrayBackground);
-    tray.BorderBrush(state->originalTrayBorder);
-    tray.BorderThickness(state->originalTrayBorderThickness);
-    tray.Margin(state->originalTrayMargin);
-    tray.CornerRadius(state->originalTrayRadius);
-
-    if (state->fullControlStateCaptured) {
-        if (auto control = state->fullBackgroundControl.get()) {
-            control.Margin(state->originalFullControlMargin);
-            control.CornerRadius(state->originalFullControlRadius);
-        }
-    }
-    if (auto full = state->fullBackground.get()) {
-        full.Fill(state->originalFullFill);
-        full.Visibility(state->originalFullVisibility);
-        full.Margin(state->originalFullMargin);
-        full.RadiusX(state->originalFullRadiusX);
-        full.RadiusY(state->originalFullRadiusY);
-    }
-    if (auto parent = state->fullBackgroundParent.get()) {
-        if (state->originalFullParentBackground) {
-            parent.Background(state->originalFullParentBackground);
-        } else {
-            parent.ClearValue(wuxc::Panel::BackgroundProperty());
-        }
-        parent.Margin(state->originalFullParentMargin);
-        parent.CornerRadius(state->originalFullParentRadius);
-    }
-    if (auto stroke = state->fullBackgroundStroke.get()) {
-        stroke.Opacity(state->originalFullStrokeOpacity);
-    }
+    RestoreCapturedProperties(state);
 }
 
-void ApplyCustomVisualProperties(
+bool ApplyCustomVisualProperties(
     const std::shared_ptr<TaskbarVisualState>& state) {
     auto root = state->rootGrid.get();
     auto tray = state->trayGrid.get();
     if (!root || !tray) {
-        return;
+        return false;
     }
 
     if (state->desktopPill.get()) {
-        root.ClearValue(wuxc::Panel::BackgroundProperty());
-        root.BorderBrush(nullptr);
-        root.BorderThickness({0, 0, 0, 0});
+        if (!ClearCapturedValue(state, state->rootBackgroundProperty) ||
+            !ApplyCapturedValue(state, state->rootBorderBrushProperty,
+                                nullptr) ||
+            !ApplyCapturedBoxed(state, state->rootBorderThicknessProperty,
+                                Thickness{0, 0, 0, 0})) {
+            return false;
+        }
     } else {
-        root.Background(state->rootBrush);
-        root.BorderBrush(state->rootBorderBrush);
-        root.BorderThickness({1, 1, 1, 1});
+        if (!ApplyCapturedValue(state, state->rootBackgroundProperty,
+                                state->rootBrush) ||
+            !ApplyCapturedValue(state, state->rootBorderBrushProperty,
+                                state->rootBorderBrush) ||
+            !ApplyCapturedBoxed(state, state->rootBorderThicknessProperty,
+                                Thickness{1, 1, 1, 1})) {
+            return false;
+        }
     }
     if (state->trayPill.get()) {
-        tray.ClearValue(wuxc::Panel::BackgroundProperty());
-        tray.BorderBrush(nullptr);
-        tray.BorderThickness({0, 0, 0, 0});
+        if (!ClearCapturedValue(state, state->trayBackgroundProperty) ||
+            !ApplyCapturedValue(state, state->trayBorderBrushProperty,
+                                nullptr) ||
+            !ApplyCapturedBoxed(state, state->trayBorderThicknessProperty,
+                                Thickness{0, 0, 0, 0})) {
+            return false;
+        }
     } else {
-        tray.Background(state->trayBrush);
-        tray.BorderBrush(state->trayBorderBrush);
-        tray.BorderThickness({1, 1, 1, 1});
+        if (!ApplyCapturedValue(state, state->trayBackgroundProperty,
+                                state->trayBrush) ||
+            !ApplyCapturedValue(state, state->trayBorderBrushProperty,
+                                state->trayBorderBrush) ||
+            !ApplyCapturedBoxed(state, state->trayBorderThicknessProperty,
+                                Thickness{1, 1, 1, 1})) {
+            return false;
+        }
     }
 
     if (auto full = state->customFullBackground) {
-        EnforceFullBackgroundGeometry(state);
+        if (!EnforceFullBackgroundGeometry(state)) {
+            return false;
+        }
         full.Fill(state->fullBrush);
         full.Visibility(Visibility::Visible);
     }
+    return true;
 }
 
-void ApplyVisualStateOnUiThread(
+bool ApplyVisualStateOnUiThread(
     const std::shared_ptr<TaskbarVisualState>& state,
     adaptive_taskbar_morph::VisualMode mode,
     bool animate) {
@@ -3660,7 +4015,7 @@ void ApplyVisualStateOnUiThread(
     auto root = state->rootGrid.get();
     auto tray = state->trayGrid.get();
     if (!root || !tray || g_unloading) {
-        return;
+        return false;
     }
 
     auto stockFull = state->fullBackground.get();
@@ -3681,14 +4036,14 @@ void ApplyVisualStateOnUiThread(
             state, L"XamlVisualMutation", visualValue,
             L"ApplyVisualStateOnUiThread.SystemTrayFrameGrid",
             winrt::get_abi(tray))) {
-        return;
+        return false;
     }
     if (full &&
         !EnsureAllowedTaskbarTarget(
             state, L"XamlVisualMutation", visualValue,
             L"ApplyVisualStateOnUiThread.AdaptiveTaskbarFullBar",
             winrt::get_abi(full))) {
-        return;
+        return false;
     }
     RuntimeTrace(
         L"Visual apply monitor=%p scene=%d mode=%d animate=%d",
@@ -3716,29 +4071,55 @@ void ApplyVisualStateOnUiThread(
         if (full) {
             full.Opacity(fullOpacity);
         }
-        if (stockFull) {
-            stockFull.Opacity(stockFullOpacity);
+        if (stockFull &&
+            !ApplyCapturedBoxed(state, state->fullOpacityProperty,
+                                stockFullOpacity)) {
+            return false;
         }
     }
 
     if (windowsDefault) {
         RestoreOriginalVisualProperties(state);
+        state->rootBrush.Opacity(0);
+        state->rootBorderBrush.Opacity(0);
+        state->trayBrush.Opacity(0);
+        state->trayBorderBrush.Opacity(0);
+        if (full) {
+            full.Opacity(0);
+        }
+        if (state->nativeFallbackActive) {
+            ApplyNativeBackdrop(state->taskbarWnd, false);
+            state->nativeFallbackActive = false;
+        }
+        state->appliedMode = mode;
+        return true;
     } else {
-        ApplyCustomVisualProperties(state);
+        if (!ApplyCustomVisualProperties(state)) {
+            return false;
+        }
         double radius = fullBar ? settings.maximizedCornerRadius
                                 : settings.desktopCornerRadius;
-        root.CornerRadius({radius, radius, radius, radius});
+        if (!ApplyCapturedBoxed(state, state->rootCornerRadiusProperty,
+                                CornerRadius{radius, radius, radius, radius})) {
+            return false;
+        }
         if (auto trayPill = state->trayPill.get()) {
             trayPill.CornerRadius({radius, radius, radius, radius});
-        } else {
-            tray.CornerRadius({radius, radius, radius, radius});
+        }
+        if (!ApplyCapturedBoxed(state, state->trayCornerRadiusProperty,
+                                CornerRadius{radius, radius, radius, radius})) {
+            return false;
         }
         double top = fullBar ? settings.maximizedTopInset
                              : settings.desktopTopInset;
         double bottom = fullBar ? settings.maximizedBottomInset
                                 : settings.desktopBottomInset;
-        root.Margin({0, top, 0, bottom});
-        tray.Margin({12, top, 12, bottom});
+        if (!ApplyCapturedBoxed(state, state->rootMarginProperty,
+                                Thickness{0, top, 0, bottom}) ||
+            !ApplyCapturedBoxed(state, state->trayMarginProperty,
+                                Thickness{12, top, 12, bottom})) {
+            return false;
+        }
         if (auto customFull = state->customFullBackground) {
             customFull.Margin(
                 {0, static_cast<double>(settings.maximizedTopInset), 0,
@@ -3765,11 +4146,13 @@ void ApplyVisualStateOnUiThread(
             ApplyNativeBackdrop(state->taskbarWnd, fullBar);
             state->nativeFallbackActive = fullBar;
         }
-        if (stockFull) {
-            stockFull.Opacity(stockFullTarget);
+        if (stockFull &&
+            !ApplyCapturedBoxed(state, state->fullOpacityProperty,
+                                stockFullTarget)) {
+            return false;
         }
         state->appliedMode = mode;
-        return;
+        return true;
     }
 
     wuxa::Storyboard storyboard;
@@ -3788,12 +4171,17 @@ void ApplyVisualStateOnUiThread(
         state->nativeFallbackActive = fullBar;
     }
     if (stockFull) {
+        if (!ApplyCapturedBoxed(state, state->fullOpacityProperty,
+                                stockFull.Opacity())) {
+            return false;
+        }
         AddOpacityAnimation(
             storyboard, stockFull, stockFull.Opacity(), stockFullTarget);
     }
     state->storyboard = storyboard;
     state->appliedMode = mode;
     storyboard.Begin();
+    return true;
 }
 
 void ScheduleVisualState(const std::shared_ptr<TaskbarVisualState>& state,
@@ -3845,37 +4233,35 @@ void UpdateAllVisuals(bool animate) {
     }
 }
 
-void EnforceFullBackgroundGeometry(
+bool EnforceFullBackgroundGeometry(
     const std::shared_ptr<TaskbarVisualState>& state) {
-    if (state->fullControlStateCaptured) {
-        if (auto control = state->fullBackgroundControl.get()) {
-            try {
-                control.Margin({0, 0, 0, 0});
-                control.CornerRadius({0, 0, 0, 0});
-                RuntimeTrace(
-                    L"BackgroundControl geometry enforced margin=%.1f "
-                    L"radius=%.1f",
-                    control.Margin().Left, control.CornerRadius().TopLeft);
-            } catch (...) {
-                RuntimeTrace(
-                    L"BackgroundControl geometry failed: %08X",
-                    winrt::to_hresult());
-            }
+    if (auto control = state->fullBackgroundControl.get()) {
+        if (!ApplyCapturedBoxed(state, state->fullControlMarginProperty,
+                                Thickness{0, 0, 0, 0}) ||
+            !ApplyCapturedBoxed(
+                state, state->fullControlCornerRadiusProperty,
+                CornerRadius{0, 0, 0, 0})) {
+            return false;
         }
     }
-    if (auto parent = state->fullBackgroundParent.get()) {
-        parent.ClearValue(wuxc::Panel::BackgroundProperty());
-        parent.Margin({0, 0, 0, 0});
-        parent.CornerRadius({0, 0, 0, 0});
+    if (state->fullBackgroundParent.get() &&
+        (!ClearCapturedValue(state, state->fullParentBackgroundProperty) ||
+         !ApplyCapturedBoxed(state, state->fullParentMarginProperty,
+                             Thickness{0, 0, 0, 0}))) {
+        return false;
     }
-    if (auto stroke = state->fullBackgroundStroke.get()) {
-        stroke.Opacity(0);
+    if (state->fullBackgroundStroke.get() &&
+        !ApplyCapturedBoxed(state, state->fullStrokeOpacityProperty, 0.0)) {
+        return false;
     }
-    if (auto full = state->fullBackground.get()) {
-        full.Margin({0, 0, 0, 0});
-        full.RadiusX(0);
-        full.RadiusY(0);
+    if (state->fullBackground.get() &&
+        (!ApplyCapturedBoxed(state, state->fullMarginProperty,
+                             Thickness{0, 0, 0, 0}) ||
+         !ApplyCapturedBoxed(state, state->fullRadiusXProperty, 0.0) ||
+         !ApplyCapturedBoxed(state, state->fullRadiusYProperty, 0.0))) {
+        return false;
     }
+    return true;
 }
 
 void UpdateDesktopPillGeometry(
@@ -4247,7 +4633,7 @@ void ScheduleTrayPillGeometryUpdate(
     }
 }
 
-void ConfigureVisualStateOnUiThread(
+bool ConfigureVisualStateOnUiThread(
     const std::shared_ptr<TaskbarVisualState>& state) {
     RuntimeTrace(L"ConfigureVisualState begin monitor=%p", state->monitor);
     auto root = state->rootGrid.get();
@@ -4255,7 +4641,7 @@ void ConfigureVisualStateOnUiThread(
     if (!root || !tray) {
         RuntimeTrace(L"ConfigureVisualState aborted: root=%d tray=%d", !!root,
                      !!tray);
-        return;
+        return false;
     }
     auto settings = GetSettingsSnapshot();
     wchar_t visualValue[192];
@@ -4273,7 +4659,7 @@ void ConfigureVisualStateOnUiThread(
             state, L"XamlCompositionBrush", visualValue,
             L"ConfigureVisualStateOnUiThread.SystemTrayFrameGrid",
             winrt::get_abi(tray))) {
-        return;
+        return false;
     }
     auto previousRootBrushController =
         std::move(state->rootBrushController);
@@ -4313,39 +4699,21 @@ void ConfigureVisualStateOnUiThread(
         double radius = settings.desktopCornerRadius;
         pill.CornerRadius({radius, radius, radius, radius});
         UpdateDesktopPillGeometry(state);
-        root.ClearValue(wuxc::Panel::BackgroundProperty());
-        root.BorderBrush(nullptr);
-        root.BorderThickness({0, 0, 0, 0});
-    } else {
-        root.Background(state->rootBrush);
-        root.BorderBrush(state->rootBorderBrush);
-        root.BorderThickness({1, 1, 1, 1});
     }
     double radius = settings.desktopCornerRadius;
-    root.CornerRadius({radius, radius, radius, radius});
-    root.Margin({0, static_cast<double>(settings.desktopTopInset), 0,
-                 static_cast<double>(settings.desktopBottomInset)});
 
     if (auto trayPill = state->trayPill.get()) {
         trayPill.Background(state->trayBrush);
         trayPill.BorderBrush(state->trayBorderBrush);
         trayPill.BorderThickness({1, 1, 1, 1});
         trayPill.CornerRadius({radius, radius, radius, radius});
-        tray.ClearValue(wuxc::Panel::BackgroundProperty());
-        tray.BorderBrush(nullptr);
-        tray.BorderThickness({0, 0, 0, 0});
         UpdateTrayPillGeometry(state);
-    } else {
-        tray.Background(state->trayBrush);
-        tray.BorderBrush(state->trayBorderBrush);
-        tray.BorderThickness({1, 1, 1, 1});
-        tray.CornerRadius({radius, radius, radius, radius});
     }
-    tray.Margin({12, static_cast<double>(settings.desktopTopInset), 12,
-                 static_cast<double>(settings.desktopBottomInset)});
 
     if (auto full = state->customFullBackground) {
-        EnforceFullBackgroundGeometry(state);
+        if (!EnforceFullBackgroundGeometry(state)) {
+            return false;
+        }
         auto adaptiveBrush = MakeFullBarBrush(
             settings.maximizedTintColor, settings.adaptiveColor);
         state->fullBrush = adaptiveBrush.brush;
@@ -4367,13 +4735,16 @@ void ConfigureVisualStateOnUiThread(
         state->fullBrushController = nullptr;
     }
 
-    ApplyVisualStateOnUiThread(
-        state, GetVisualMode(state->monitor, settings), false);
+    if (!ApplyVisualStateOnUiThread(
+            state, GetVisualMode(state->monitor, settings), false)) {
+        return false;
+    }
     (void)previousRootBrushController;
     (void)previousTrayBrushController;
     (void)previousFullBrushController;
     RuntimeTrace(L"ConfigureVisualState complete full=%d",
                  !!state->fullBackground.get());
+    return true;
 }
 
 void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
@@ -4549,7 +4920,27 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
     state->rootGrid = winrt::make_weak(root);
     state->trayGrid = winrt::make_weak(tray);
     state->taskbarRepeater = winrt::make_weak(taskbarRepeater);
+    if (fullControl) {
+        state->fullBackgroundControl = winrt::make_weak(fullControl);
+    }
+    if (full) {
+        state->fullBackground = winrt::make_weak(full);
+        state->originalFullOpacity = full.Opacity();
+    }
+    if (fullParent) {
+        state->fullBackgroundParent = winrt::make_weak(fullParent);
+    }
+    if (fullStroke) {
+        state->fullBackgroundStroke = winrt::make_weak(fullStroke);
+    }
+    if (!CaptureTaskbarProperties(state, root, tray, fullControl, full,
+                                  fullParent, fullStroke)) {
+        RuntimeTrace(L"Register aborted: a native property cannot be "
+                     L"captured faithfully");
+        return;
+    }
 
+    try {
     if (full && fullParent) {
         wuxs::Rectangle customFull;
         customFull.Name(L"AdaptiveTaskbarFullBar");
@@ -4663,56 +5054,6 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
             }
         });
     state->trayLayoutUpdatedRegistered = true;
-    if (fullControl) {
-        try {
-            state->originalFullControlMargin = fullControl.Margin();
-            state->originalFullControlRadius = fullControl.CornerRadius();
-            state->fullBackgroundControl = winrt::make_weak(fullControl);
-            state->fullControlStateCaptured = true;
-        } catch (...) {
-            DebugLog(L"Could not capture BackgroundControl state: %08X",
-                     winrt::to_hresult());
-        }
-    }
-    if (full) {
-        state->fullBackground = winrt::make_weak(full);
-    }
-    if (fullParent) {
-        state->fullBackgroundParent = winrt::make_weak(fullParent);
-    }
-    if (fullStroke) {
-        state->fullBackgroundStroke = winrt::make_weak(fullStroke);
-    }
-    state->originalRootBackground = root.Background();
-    state->originalRootBorder = root.BorderBrush();
-    state->originalRootMargin = root.Margin();
-    state->originalRootRadius = root.CornerRadius();
-    state->originalRootBorderThickness = root.BorderThickness();
-    state->originalTrayBackground = tray.Background();
-    state->originalTrayBorder = tray.BorderBrush();
-    state->originalTrayMargin = tray.Margin();
-    state->originalTrayRadius = tray.CornerRadius();
-    state->originalTrayBorderThickness = tray.BorderThickness();
-    if (full) {
-        state->originalFullFill = full.Fill();
-        state->originalFullVisibility = full.Visibility();
-        state->originalFullOpacity = full.Opacity();
-        state->originalFullMargin = full.Margin();
-        state->originalFullRadiusX = full.RadiusX();
-        state->originalFullRadiusY = full.RadiusY();
-    }
-    if (fullParent) {
-        state->originalFullParentBackground = fullParent.Background();
-        state->originalFullParentMargin = fullParent.Margin();
-        state->originalFullParentRadius = fullParent.CornerRadius();
-    }
-    if (fullStroke) {
-        state->originalFullStrokeOpacity = fullStroke.Opacity();
-    }
-    {
-        std::lock_guard lock(g_visualsMutex);
-        g_visuals.push_back(state);
-    }
     DebugLog(
         L"Targets root=%.1fx%.1f tray=%.1fx%.1f control=%d "
         L"controlMargin=%.1f,%.1f,%.1f,%.1f controlRadius=%.1f "
@@ -4726,13 +5067,27 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
         fullControl ? fullControl.CornerRadius().TopLeft : 0, !!full,
         full ? full.RadiusX() : 0, full ? full.RadiusY() : 0, !!fullParent,
         fullParent ? fullParent.CornerRadius().TopLeft : 0);
-    ConfigureVisualStateOnUiThread(state);
+    if (!ConfigureVisualStateOnUiThread(state)) {
+        RuntimeTrace(L"Register rollback: visual configuration failed");
+        RestoreVisualOnUiThread(state);
+        return;
+    }
     RequestAdaptiveSnapshot(kSnapshotReasonRegister);
     RuntimeTrace(
         L"Register complete root=%.1fx%.1f tray=%.1fx%.1f control=%d full=%d",
         root.ActualWidth(), root.ActualHeight(), tray.ActualWidth(),
         tray.ActualHeight(), !!fullControl, !!full);
     DebugLog(L"Registered taskbar visuals for monitor %p", monitor);
+    {
+        std::lock_guard lock(g_visualsMutex);
+        g_visuals.push_back(state);
+    }
+    } catch (...) {
+        auto error = winrt::to_hresult();
+        RuntimeTrace(L"Register rollback after exception: %08X", error);
+        RestoreVisualOnUiThread(state);
+        Wh_Log(L"Taskbar visual registration failed: %08X", error);
+    }
 }
 
 FrameworkElement GetFrameworkElementFromNative(void* pThis) {
@@ -5296,11 +5651,6 @@ void RestoreVisualOnUiThread(
                 root.Children().RemoveAt(pillIndex);
             }
         }
-        root.Background(state->originalRootBackground);
-        root.BorderBrush(state->originalRootBorder);
-        root.Margin(state->originalRootMargin);
-        root.CornerRadius(state->originalRootRadius);
-        root.BorderThickness(state->originalRootBorderThickness);
     }
     if (auto tray = state->trayGrid.get()) {
         if (state->trayLayoutUpdatedRegistered) {
@@ -5316,31 +5666,6 @@ void RestoreVisualOnUiThread(
                 tray.Children().RemoveAt(layerIndex);
             }
         }
-        tray.Background(state->originalTrayBackground);
-        tray.BorderBrush(state->originalTrayBorder);
-        tray.Margin(state->originalTrayMargin);
-        tray.CornerRadius(state->originalTrayRadius);
-        tray.BorderThickness(state->originalTrayBorderThickness);
-    }
-    if (state->fullControlStateCaptured) {
-        if (auto control = state->fullBackgroundControl.get()) {
-            try {
-                control.Margin(state->originalFullControlMargin);
-            } catch (...) {
-            }
-            try {
-                control.CornerRadius(state->originalFullControlRadius);
-            } catch (...) {
-            }
-        }
-    }
-    if (auto full = state->fullBackground.get()) {
-        full.Fill(state->originalFullFill);
-        full.Visibility(state->originalFullVisibility);
-        full.Opacity(state->originalFullOpacity);
-        full.Margin(state->originalFullMargin);
-        full.RadiusX(state->originalFullRadiusX);
-        full.RadiusY(state->originalFullRadiusY);
     }
     if (auto parent = state->fullBackgroundParent.get()) {
         if (auto customFull = state->customFullBackground) {
@@ -5349,17 +5674,8 @@ void RestoreVisualOnUiThread(
                 parent.Children().RemoveAt(customFullIndex);
             }
         }
-        if (state->originalFullParentBackground) {
-            parent.Background(state->originalFullParentBackground);
-        } else {
-            parent.ClearValue(wuxc::Panel::BackgroundProperty());
-        }
-        parent.Margin(state->originalFullParentMargin);
-        parent.CornerRadius(state->originalFullParentRadius);
     }
-    if (auto stroke = state->fullBackgroundStroke.get()) {
-        stroke.Opacity(state->originalFullStrokeOpacity);
-    }
+    RestoreCapturedProperties(state);
     if (state->nativeFallbackActive) {
         ApplyNativeBackdrop(state->taskbarWnd, false);
     }
