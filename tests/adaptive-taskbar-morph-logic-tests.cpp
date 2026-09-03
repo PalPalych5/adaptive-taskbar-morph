@@ -257,6 +257,97 @@ int main() {
                 VisualMode::WindowsDefault, TopLineStyle::AdaptiveGlow, true, true),
            "WindowsDefault suppresses adaptive input regardless of top line or foreground");
 
+    // --- Slice 2 Settings Parsing and Fallback Tests ---
+    using adaptive_taskbar_morph::AdaptiveProfile;
+    using adaptive_taskbar_morph::ForegroundDiagnosticOverride;
+    using adaptive_taskbar_morph::SceneTopLineStyle;
+
+    // Preset parsing & fallback
+    Expect(adaptive_taskbar_morph::ParsePreset(L"adaptiveMorph") == Preset::AdaptiveMorph, "ParsePreset adaptiveMorph");
+    Expect(adaptive_taskbar_morph::ParsePreset(L"adaptiveColorOnly") == Preset::AdaptiveColorOnly, "ParsePreset adaptiveColorOnly");
+    Expect(adaptive_taskbar_morph::ParsePreset(L"minimal") == Preset::Minimal, "ParsePreset minimal");
+    Expect(adaptive_taskbar_morph::ParsePreset(L"alwaysCapsules") == Preset::AlwaysCapsules, "ParsePreset alwaysCapsules");
+    Expect(adaptive_taskbar_morph::ParsePreset(L"alwaysFullBar") == Preset::AlwaysFullBar, "ParsePreset alwaysFullBar");
+    Expect(adaptive_taskbar_morph::ParsePreset(L"unknown") == Preset::AdaptiveMorph, "ParsePreset fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParsePreset(nullptr) == Preset::AdaptiveMorph, "ParsePreset fallback on nullptr");
+
+    // SceneMode parsing & fallback
+    Expect(adaptive_taskbar_morph::ParseSceneMode(L"usePreset") == SceneMode::UsePreset, "ParseSceneMode usePreset");
+    Expect(adaptive_taskbar_morph::ParseSceneMode(L"capsules") == SceneMode::Capsules, "ParseSceneMode capsules");
+    Expect(adaptive_taskbar_morph::ParseSceneMode(L"fullBar") == SceneMode::FullBar, "ParseSceneMode fullBar");
+    Expect(adaptive_taskbar_morph::ParseSceneMode(L"adaptiveColorOnly") == SceneMode::AdaptiveColorOnly, "ParseSceneMode adaptiveColorOnly");
+    Expect(adaptive_taskbar_morph::ParseSceneMode(L"windowsDefault") == SceneMode::WindowsDefault, "ParseSceneMode windowsDefault");
+    Expect(adaptive_taskbar_morph::ParseSceneMode(L"transparent") == SceneMode::Transparent, "ParseSceneMode transparent");
+    Expect(adaptive_taskbar_morph::ParseSceneMode(L"unknown") == SceneMode::UsePreset, "ParseSceneMode fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParseSceneMode(nullptr) == SceneMode::UsePreset, "ParseSceneMode fallback on nullptr");
+
+    // AdaptiveProfile parsing & legacy strength migration
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfile(L"balanced") == AdaptiveProfile::Balanced, "ParseAdaptiveProfile balanced");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfile(L"subtle") == AdaptiveProfile::Subtle, "ParseAdaptiveProfile subtle");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfile(L"vibrant") == AdaptiveProfile::Vibrant, "ParseAdaptiveProfile vibrant");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfile(L"unknown") == AdaptiveProfile::Balanced, "ParseAdaptiveProfile fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfile(nullptr) == AdaptiveProfile::Balanced, "ParseAdaptiveProfile fallback on nullptr");
+
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(nullptr, true, 20) == AdaptiveProfile::Subtle, "Legacy strength 20 maps to Subtle");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(nullptr, true, 65) == AdaptiveProfile::Balanced, "Legacy strength 65 maps to Balanced");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(nullptr, true, 100) == AdaptiveProfile::Vibrant, "Legacy strength 100 maps to Vibrant");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(nullptr, true, 0) == AdaptiveProfile::Balanced, "Legacy strength 0 maps to Balanced");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(nullptr, false, 0) == AdaptiveProfile::Balanced, "Missing legacy strength maps to Balanced");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(L"subtle", true, 100) == AdaptiveProfile::Subtle, "Explicit valid profile subtle takes precedence over legacy strength 100");
+    Expect(adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(L"invalid", true, 20) == AdaptiveProfile::Balanced, "Explicit invalid profile falls back to Balanced ignoring legacy");
+
+    // TopLineStyle parsing & fallback
+    Expect(adaptive_taskbar_morph::ParseTopLineStyle(L"neutral") == TopLineStyle::Neutral, "ParseTopLineStyle neutral");
+    Expect(adaptive_taskbar_morph::ParseTopLineStyle(L"adaptive") == TopLineStyle::Adaptive, "ParseTopLineStyle adaptive");
+    Expect(adaptive_taskbar_morph::ParseTopLineStyle(L"adaptiveGlow") == TopLineStyle::AdaptiveGlow, "ParseTopLineStyle adaptiveGlow");
+    Expect(adaptive_taskbar_morph::ParseTopLineStyle(L"none") == TopLineStyle::None, "ParseTopLineStyle none");
+    Expect(adaptive_taskbar_morph::ParseTopLineStyle(L"unknown") == TopLineStyle::Neutral, "ParseTopLineStyle fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParseTopLineStyle(nullptr) == TopLineStyle::Neutral, "ParseTopLineStyle fallback on nullptr");
+
+    // SceneTopLineStyle parsing & override resolution
+    Expect(adaptive_taskbar_morph::ParseSceneTopLineStyle(L"useGlobal") == SceneTopLineStyle::UseGlobal, "ParseSceneTopLineStyle useGlobal");
+    Expect(adaptive_taskbar_morph::ParseSceneTopLineStyle(L"adaptive") == SceneTopLineStyle::Adaptive, "ParseSceneTopLineStyle adaptive");
+    Expect(adaptive_taskbar_morph::ParseSceneTopLineStyle(L"unknown") == SceneTopLineStyle::UseGlobal, "ParseSceneTopLineStyle fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParseSceneTopLineStyle(nullptr) == SceneTopLineStyle::UseGlobal, "ParseSceneTopLineStyle fallback on nullptr");
+    Expect(adaptive_taskbar_morph::ResolveTopLineStyle(TopLineStyle::Neutral, SceneTopLineStyle::UseGlobal) == TopLineStyle::Neutral, "ResolveTopLineStyle useGlobal");
+    Expect(adaptive_taskbar_morph::ResolveTopLineStyle(TopLineStyle::Neutral, SceneTopLineStyle::AdaptiveGlow) == TopLineStyle::AdaptiveGlow, "ResolveTopLineStyle override");
+
+    // AnimationPolicy parsing & legacy migration
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicy(L"followWindows") == AnimationPolicy::FollowWindows, "ParseAnimationPolicy followWindows");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicy(L"always") == AnimationPolicy::Always, "ParseAnimationPolicy always");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicy(L"off") == AnimationPolicy::Off, "ParseAnimationPolicy off");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicy(L"unknown") == AnimationPolicy::FollowWindows, "ParseAnimationPolicy fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicy(nullptr) == AnimationPolicy::FollowWindows, "ParseAnimationPolicy fallback on nullptr");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicyWithLegacyFallback(nullptr, true, false) == AnimationPolicy::Off, "Legacy enableAnimation=false maps to Off");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicyWithLegacyFallback(nullptr, true, true) == AnimationPolicy::FollowWindows, "Legacy enableAnimation=true maps to FollowWindows");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicyWithLegacyFallback(L"always", true, false) == AnimationPolicy::Always, "Explicit policy takes precedence over legacy setting");
+    Expect(adaptive_taskbar_morph::ParseAnimationPolicyWithLegacyFallback(L"invalid", true, false) == AnimationPolicy::FollowWindows, "Non-empty invalid explicit policy with legacy false returns FollowWindows");
+
+    // FullscreenBehavior parsing & fallback
+    Expect(adaptive_taskbar_morph::ParseFullscreenBehavior(L"ignore") == FullscreenBehavior::Ignore, "ParseFullscreenBehavior ignore");
+    Expect(adaptive_taskbar_morph::ParseFullscreenBehavior(L"useMaximizedProfile") == FullscreenBehavior::UseMaximized, "ParseFullscreenBehavior useMaximizedProfile");
+    Expect(adaptive_taskbar_morph::ParseFullscreenBehavior(L"useMaximized") == FullscreenBehavior::UseMaximized, "ParseFullscreenBehavior useMaximized");
+    Expect(adaptive_taskbar_morph::ParseFullscreenBehavior(L"unknown") == FullscreenBehavior::Ignore, "ParseFullscreenBehavior fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParseFullscreenBehavior(nullptr) == FullscreenBehavior::Ignore, "ParseFullscreenBehavior fallback on nullptr");
+
+    // ForegroundDiagnosticOverride parsing & fallback
+    Expect(adaptive_taskbar_morph::ParseForegroundDiagnosticOverride(L"automatic") == ForegroundDiagnosticOverride::Automatic, "ParseForegroundDiagnosticOverride automatic");
+    Expect(adaptive_taskbar_morph::ParseForegroundDiagnosticOverride(L"light") == ForegroundDiagnosticOverride::Light, "ParseForegroundDiagnosticOverride light");
+    Expect(adaptive_taskbar_morph::ParseForegroundDiagnosticOverride(L"dark") == ForegroundDiagnosticOverride::Dark, "ParseForegroundDiagnosticOverride dark");
+    Expect(adaptive_taskbar_morph::ParseForegroundDiagnosticOverride(L"unknown") == ForegroundDiagnosticOverride::Automatic, "ParseForegroundDiagnosticOverride fallback on invalid string");
+    Expect(adaptive_taskbar_morph::ParseForegroundDiagnosticOverride(nullptr) == ForegroundDiagnosticOverride::Automatic, "ParseForegroundDiagnosticOverride fallback on nullptr");
+
+    // Clamping defaults for duration and grace period
+    Expect(adaptive_taskbar_morph::ClampTransitionDuration(260) == 260, "ClampTransitionDuration standard");
+    Expect(adaptive_taskbar_morph::ClampTransitionDuration(0) == 260, "ClampTransitionDuration zero fallback");
+    Expect(adaptive_taskbar_morph::ClampTransitionDuration(-1) == 260, "ClampTransitionDuration invalid fallback");
+    Expect(adaptive_taskbar_morph::ClampTransitionDuration(10000) == 5000, "ClampTransitionDuration max clamp");
+    Expect(adaptive_taskbar_morph::ClampCaptureGracePeriod(3000) == 3000, "ClampCaptureGracePeriod standard");
+    Expect(adaptive_taskbar_morph::ClampCaptureGracePeriod(0) == 3000, "ClampCaptureGracePeriod zero fallback");
+    Expect(adaptive_taskbar_morph::ClampCaptureGracePeriod(-1) == 3000, "ClampCaptureGracePeriod invalid fallback");
+    Expect(adaptive_taskbar_morph::ClampCaptureGracePeriod(60000) == 30000, "ClampCaptureGracePeriod max clamp");
+
     std::cout << "adaptive-taskbar-morph logic tests passed\n";
+
     return 0;
 }

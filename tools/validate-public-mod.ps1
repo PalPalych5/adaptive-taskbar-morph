@@ -49,12 +49,22 @@ $requiredSourcePatterns = @(
     '(?m)^// @license\s+GPL-3\.0\r?$',
     '// ==WindhawkModReadme==',
     '// ==WindhawkModSettings==',
+    '// ==/WindhawkModSettings==',
     '- preset: adaptiveMorph',
+    '- adaptiveColorOnly: Adaptive Color Only',
     '- scenes:',
+    '- adaptiveProfile: balanced',
+    '- topLine: neutral',
+    '- animationPolicy: followWindows',
     '- capsuleAppearance:',
     '- fullBarAppearance:',
+    '- staticColor: "#101218"',
+    '- fallbackColor: "#101218"',
+    '- topLineOverrides:',
     '- behavior:',
-    '- advanced:'
+    '- captureGracePeriodMs: 3000',
+    '- advanced:',
+    '- foregroundOverride: automatic'
 )
 
 foreach ($pattern in $requiredSourcePatterns) {

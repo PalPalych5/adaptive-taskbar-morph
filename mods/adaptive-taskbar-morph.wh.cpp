@@ -68,11 +68,13 @@ Windows или прозрачный фон.
   $name:ru-RU: Пресет
   $options:
   - adaptiveMorph: Adaptive Morph
+  - adaptiveColorOnly: Adaptive Color Only
   - minimal: Minimal
   - alwaysCapsules: Always Capsules
   - alwaysFullBar: Always Full bar
   $options:ru-RU:
   - adaptiveMorph: Адаптивный морфинг
+  - adaptiveColorOnly: Только адаптивный цвет
   - minimal: Минимальный
   - alwaysCapsules: Всегда капсулы
   - alwaysFullBar: Всегда полная полоса
@@ -84,12 +86,14 @@ Windows или прозрачный фон.
     - usePreset: Use preset
     - capsules: Capsules
     - fullBar: Full bar
+    - adaptiveColorOnly: Adaptive Color Only
     - windowsDefault: Windows default
     - transparent: Transparent
     $options:ru-RU:
     - usePreset: Использовать пресет
     - capsules: Капсулы
     - fullBar: Полная полоса
+    - adaptiveColorOnly: Только адаптивный цвет
     - windowsDefault: Штатный фон Windows
     - transparent: Прозрачный фон
   - windowed: usePreset
@@ -99,12 +103,14 @@ Windows или прозрачный фон.
     - usePreset: Use preset
     - capsules: Capsules
     - fullBar: Full bar
+    - adaptiveColorOnly: Adaptive Color Only
     - windowsDefault: Windows default
     - transparent: Transparent
     $options:ru-RU:
     - usePreset: Использовать пресет
     - capsules: Капсулы
     - fullBar: Полная полоса
+    - adaptiveColorOnly: Только адаптивный цвет
     - windowsDefault: Штатный фон Windows
     - transparent: Прозрачный фон
   - maximized: usePreset
@@ -114,14 +120,51 @@ Windows или прозрачный фон.
     - usePreset: Use preset
     - capsules: Capsules
     - fullBar: Full bar
+    - adaptiveColorOnly: Adaptive Color Only
     - windowsDefault: Windows default
     - transparent: Transparent
     $options:ru-RU:
     - usePreset: Использовать пресет
     - capsules: Капсулы
     - fullBar: Полная полоса
+    - adaptiveColorOnly: Только адаптивный цвет
     - windowsDefault: Штатный фон Windows
     - transparent: Прозрачный фон
+- adaptiveProfile: balanced
+  $name: Adaptive profile
+  $name:ru-RU: Адаптивный профиль
+  $options:
+  - balanced: Balanced
+  - subtle: Subtle
+  - vibrant: Vibrant
+  $options:ru-RU:
+  - balanced: Сбалансированный
+  - subtle: Сдержанный
+  - vibrant: Насыщенный
+- topLine: neutral
+  $name: Top line
+  $name:ru-RU: Верхняя линия
+  $options:
+  - neutral: Neutral hairline
+  - adaptive: Adaptive hairline
+  - adaptiveGlow: Adaptive glow
+  - none: None
+  $options:ru-RU:
+  - neutral: Нейтральная линия
+  - adaptive: Адаптивная линия
+  - adaptiveGlow: Адаптивное свечение
+  - none: Без линии
+- animationPolicy: followWindows
+  $name: Animation policy
+  $name:ru-RU: Режим анимации
+  $options:
+  - followWindows: Follow Windows
+  - always: Always
+  - off: Off
+  $options:ru-RU:
+  - followWindows: Как в Windows
+  - always: Всегда
+  - off: Выключена
 - capsuleAppearance:
   - tintColor: "#303238"
     $name: Tint color
@@ -146,17 +189,17 @@ Windows или прозрачный фон.
     $name: Color mode
     $name:ru-RU: Режим цвета
     $options:
-    - adaptive: Adaptive to active window
+    - adaptive: Adaptive to displayed content
     - static: Static
     $options:ru-RU:
-    - adaptive: По активному окну
+    - adaptive: По изображению на экране
     - static: Статический
+  - staticColor: "#101218"
+    $name: Static full-bar color
+    $name:ru-RU: Статический цвет полной полосы
   - fallbackColor: "#101218"
-    $name: Fallback color
-    $name:ru-RU: Резервный цвет
-  - adaptiveStrength: 65
-    $name: Adaptive color strength (%)
-    $name:ru-RU: Сила адаптивного цвета (%)
+    $name: Neutral fallback color
+    $name:ru-RU: Резервный нейтральный цвет
   - cornerRadius: 0
     $name: Corner radius
     $name:ru-RU: Радиус скругления
@@ -166,13 +209,59 @@ Windows или прозрачный фон.
   - bottomInset: 0
     $name: Bottom inset
     $name:ru-RU: Нижний отступ
+- topLineOverrides:
+  - desktop: useGlobal
+    $name: Desktop top line
+    $name:ru-RU: Линия на рабочем столе
+    $options:
+    - useGlobal: Use global
+    - neutral: Neutral hairline
+    - adaptive: Adaptive hairline
+    - adaptiveGlow: Adaptive glow
+    - none: None
+    $options:ru-RU:
+    - useGlobal: Общий параметр
+    - neutral: Нейтральная линия
+    - adaptive: Адаптивная линия
+    - adaptiveGlow: Адаптивное свечение
+    - none: Без линии
+  - windowed: useGlobal
+    $name: Windowed top line
+    $name:ru-RU: Линия для обычных окон
+    $options:
+    - useGlobal: Use global
+    - neutral: Neutral hairline
+    - adaptive: Adaptive hairline
+    - adaptiveGlow: Adaptive glow
+    - none: None
+    $options:ru-RU:
+    - useGlobal: Общий параметр
+    - neutral: Нейтральная линия
+    - adaptive: Адаптивная линия
+    - adaptiveGlow: Адаптивное свечение
+    - none: Без линии
+  - maximized: useGlobal
+    $name: Maximized top line
+    $name:ru-RU: Линия для развёрнутого окна
+    $options:
+    - useGlobal: Use global
+    - neutral: Neutral hairline
+    - adaptive: Adaptive hairline
+    - adaptiveGlow: Adaptive glow
+    - none: None
+    $options:ru-RU:
+    - useGlobal: Общий параметр
+    - neutral: Нейтральная линия
+    - adaptive: Адаптивная линия
+    - adaptiveGlow: Адаптивное свечение
+    - none: Без линии
 - behavior:
-  - enableAnimation: true
-    $name: Enable animation
-    $name:ru-RU: Включить анимацию
   - animationDurationMs: 260
     $name: Animation duration (ms)
     $name:ru-RU: Длительность анимации (мс)
+  - captureGracePeriodMs: 3000
+    $name: Capture grace period (ms)
+    $name:ru-RU: Удержание цвета при сбое (мс)
   - fullscreen: ignore
     $name: Fullscreen behavior
     $name:ru-RU: Полноэкранные окна
@@ -188,6 +277,17 @@ Windows или прозрачный фон.
     $description: Process names, full paths, or application IDs
     $description:ru-RU: Имена процессов, полные пути или идентификаторы приложений
 - advanced:
+  - foregroundOverride: automatic
+    $name: Diagnostic foreground override
+    $name:ru-RU: Диагностика цвета текста и значков
+    $options:
+    - automatic: Automatic
+    - light: Light
+    - dark: Dark
+    $options:ru-RU:
+    - automatic: Автоматически
+    - light: Светлый
+    - dark: Тёмный
   - debugLogging: false
     $name: Debug logging
     $name:ru-RU: Журнал отладки
@@ -393,6 +493,155 @@ constexpr VisualMode ResolveVisualMode(Preset preset,
     return ResolvePresetMode(preset, scene);
 }
 
+enum class SceneTopLineStyle {
+    UseGlobal,
+    Neutral,
+    Adaptive,
+    AdaptiveGlow,
+    None,
+};
+
+constexpr bool WCSMatches(const wchar_t* actual, const wchar_t* expected) {
+    if (!actual || !expected) return false;
+    while (*actual && *expected) {
+        if (*actual != *expected) return false;
+        actual++;
+        expected++;
+    }
+    return *actual == L'\0' && *expected == L'\0';
+}
+
+constexpr Preset ParsePreset(const wchar_t* value, Preset fallback = Preset::AdaptiveMorph) {
+    if (WCSMatches(value, L"adaptiveMorph")) return Preset::AdaptiveMorph;
+    if (WCSMatches(value, L"adaptiveColorOnly")) return Preset::AdaptiveColorOnly;
+    if (WCSMatches(value, L"minimal")) return Preset::Minimal;
+    if (WCSMatches(value, L"alwaysCapsules")) return Preset::AlwaysCapsules;
+    if (WCSMatches(value, L"alwaysFullBar")) return Preset::AlwaysFullBar;
+    return fallback;
+}
+
+constexpr SceneMode ParseSceneMode(const wchar_t* value, SceneMode fallback = SceneMode::UsePreset) {
+    if (WCSMatches(value, L"usePreset")) return SceneMode::UsePreset;
+    if (WCSMatches(value, L"capsules")) return SceneMode::Capsules;
+    if (WCSMatches(value, L"fullBar")) return SceneMode::FullBar;
+    if (WCSMatches(value, L"adaptiveColorOnly")) return SceneMode::AdaptiveColorOnly;
+    if (WCSMatches(value, L"windowsDefault")) return SceneMode::WindowsDefault;
+    if (WCSMatches(value, L"transparent")) return SceneMode::Transparent;
+    return fallback;
+}
+
+constexpr AdaptiveProfile ParseAdaptiveProfile(const wchar_t* value, AdaptiveProfile fallback = AdaptiveProfile::Balanced) {
+    if (WCSMatches(value, L"subtle")) return AdaptiveProfile::Subtle;
+    if (WCSMatches(value, L"balanced")) return AdaptiveProfile::Balanced;
+    if (WCSMatches(value, L"vibrant")) return AdaptiveProfile::Vibrant;
+    return fallback;
+}
+
+constexpr AdaptiveProfile ParseAdaptiveProfileWithLegacyFallback(
+    const wchar_t* profileValue,
+    bool hasLegacyStrength,
+    int legacyStrength,
+    AdaptiveProfile fallback = AdaptiveProfile::Balanced) {
+    if (profileValue && *profileValue != L'\0') {
+        if (WCSMatches(profileValue, L"subtle")) return AdaptiveProfile::Subtle;
+        if (WCSMatches(profileValue, L"balanced")) return AdaptiveProfile::Balanced;
+        if (WCSMatches(profileValue, L"vibrant")) return AdaptiveProfile::Vibrant;
+        return fallback;
+    }
+    if (hasLegacyStrength) {
+        if (legacyStrength >= 1 && legacyStrength <= 49) {
+            return AdaptiveProfile::Subtle;
+        }
+        if (legacyStrength >= 50 && legacyStrength <= 79) {
+            return AdaptiveProfile::Balanced;
+        }
+        if (legacyStrength >= 80 && legacyStrength <= 100) {
+            return AdaptiveProfile::Vibrant;
+        }
+    }
+    return fallback;
+}
+
+constexpr TopLineStyle ParseTopLineStyle(const wchar_t* value, TopLineStyle fallback = TopLineStyle::Neutral) {
+    if (WCSMatches(value, L"neutral")) return TopLineStyle::Neutral;
+    if (WCSMatches(value, L"adaptive")) return TopLineStyle::Adaptive;
+    if (WCSMatches(value, L"adaptiveGlow")) return TopLineStyle::AdaptiveGlow;
+    if (WCSMatches(value, L"none")) return TopLineStyle::None;
+    return fallback;
+}
+
+constexpr SceneTopLineStyle ParseSceneTopLineStyle(const wchar_t* value, SceneTopLineStyle fallback = SceneTopLineStyle::UseGlobal) {
+    if (WCSMatches(value, L"useGlobal")) return SceneTopLineStyle::UseGlobal;
+    if (WCSMatches(value, L"neutral")) return SceneTopLineStyle::Neutral;
+    if (WCSMatches(value, L"adaptive")) return SceneTopLineStyle::Adaptive;
+    if (WCSMatches(value, L"adaptiveGlow")) return SceneTopLineStyle::AdaptiveGlow;
+    if (WCSMatches(value, L"none")) return SceneTopLineStyle::None;
+    return fallback;
+}
+
+constexpr TopLineStyle ResolveTopLineStyle(TopLineStyle globalStyle, SceneTopLineStyle sceneOverride) {
+    switch (sceneOverride) {
+        case SceneTopLineStyle::UseGlobal:
+            return globalStyle;
+        case SceneTopLineStyle::Neutral:
+            return TopLineStyle::Neutral;
+        case SceneTopLineStyle::Adaptive:
+            return TopLineStyle::Adaptive;
+        case SceneTopLineStyle::AdaptiveGlow:
+            return TopLineStyle::AdaptiveGlow;
+        case SceneTopLineStyle::None:
+            return TopLineStyle::None;
+    }
+    return globalStyle;
+}
+
+constexpr AnimationPolicy ParseAnimationPolicy(const wchar_t* value, AnimationPolicy fallback = AnimationPolicy::FollowWindows) {
+    if (WCSMatches(value, L"followWindows")) return AnimationPolicy::FollowWindows;
+    if (WCSMatches(value, L"always")) return AnimationPolicy::Always;
+    if (WCSMatches(value, L"off")) return AnimationPolicy::Off;
+    return fallback;
+}
+
+constexpr AnimationPolicy ParseAnimationPolicyWithLegacyFallback(
+    const wchar_t* policyValue,
+    bool hasEnableAnimation,
+    bool enableAnimation,
+    AnimationPolicy fallback = AnimationPolicy::FollowWindows) {
+    if (policyValue && *policyValue != L'\0') {
+        if (WCSMatches(policyValue, L"followWindows")) return AnimationPolicy::FollowWindows;
+        if (WCSMatches(policyValue, L"always")) return AnimationPolicy::Always;
+        if (WCSMatches(policyValue, L"off")) return AnimationPolicy::Off;
+        return fallback;
+    }
+    if (hasEnableAnimation) {
+        return enableAnimation ? AnimationPolicy::FollowWindows : AnimationPolicy::Off;
+    }
+    return fallback;
+}
+
+constexpr FullscreenBehavior ParseFullscreenBehavior(const wchar_t* value, FullscreenBehavior fallback = FullscreenBehavior::Ignore) {
+    if (WCSMatches(value, L"ignore")) return FullscreenBehavior::Ignore;
+    if (WCSMatches(value, L"useMaximizedProfile") || WCSMatches(value, L"useMaximized")) return FullscreenBehavior::UseMaximized;
+    return fallback;
+}
+
+constexpr ForegroundDiagnosticOverride ParseForegroundDiagnosticOverride(const wchar_t* value, ForegroundDiagnosticOverride fallback = ForegroundDiagnosticOverride::Automatic) {
+    if (WCSMatches(value, L"automatic")) return ForegroundDiagnosticOverride::Automatic;
+    if (WCSMatches(value, L"light")) return ForegroundDiagnosticOverride::Light;
+    if (WCSMatches(value, L"dark")) return ForegroundDiagnosticOverride::Dark;
+    return fallback;
+}
+
+constexpr int ClampTransitionDuration(int durationMs, int defaultDurationMs = 260) {
+    if (durationMs <= 0) return defaultDurationMs;
+    return durationMs > 5000 ? 5000 : durationMs;
+}
+
+constexpr int ClampCaptureGracePeriod(int graceMs, int defaultGraceMs = 3000) {
+    if (graceMs <= 0) return defaultGraceMs;
+    return graceMs > 30000 ? 30000 : graceMs;
+}
+
 constexpr bool UsesAdaptiveBackground(VisualMode mode, bool isFullBarAdaptive = true) {
     switch (mode) {
         case VisualMode::AdaptiveColorOnly:
@@ -595,27 +844,37 @@ constexpr DWORD EVENT_SYSTEM_PEEKSTART = 0x0021;
 constexpr DWORD EVENT_SYSTEM_PEEKEND = 0x0022;
 
 struct Settings {
-    adaptive_taskbar_morph::Preset preset;
-    adaptive_taskbar_morph::SceneMode desktopMode;
-    adaptive_taskbar_morph::SceneMode windowedMode;
-    adaptive_taskbar_morph::SceneMode maximizedMode;
-    bool enabledAnimation;
-    int animationDurationMs;
-    int desktopTopInset;
-    int desktopBottomInset;
-    int desktopCornerRadius;
-    int maximizedTopInset;
-    int maximizedBottomInset;
-    int maximizedCornerRadius;
-    winrt::Windows::UI::Color desktopTintColor;
-    double desktopTintOpacity;
-    winrt::Windows::UI::Color maximizedTintColor;
-    int blurAmount;
-    bool adaptiveColor;
-    double adaptiveStrength;
-    bool treatFullscreenAsMaximized;
+    adaptive_taskbar_morph::Preset preset{adaptive_taskbar_morph::Preset::AdaptiveMorph};
+    adaptive_taskbar_morph::SceneMode desktopMode{adaptive_taskbar_morph::SceneMode::UsePreset};
+    adaptive_taskbar_morph::SceneMode windowedMode{adaptive_taskbar_morph::SceneMode::UsePreset};
+    adaptive_taskbar_morph::SceneMode maximizedMode{adaptive_taskbar_morph::SceneMode::UsePreset};
+    adaptive_taskbar_morph::AdaptiveProfile adaptiveProfile{adaptive_taskbar_morph::AdaptiveProfile::Balanced};
+    adaptive_taskbar_morph::TopLineStyle topLineStyle{adaptive_taskbar_morph::TopLineStyle::Neutral};
+    adaptive_taskbar_morph::SceneTopLineStyle desktopTopLineStyle{adaptive_taskbar_morph::SceneTopLineStyle::UseGlobal};
+    adaptive_taskbar_morph::SceneTopLineStyle windowedTopLineStyle{adaptive_taskbar_morph::SceneTopLineStyle::UseGlobal};
+    adaptive_taskbar_morph::SceneTopLineStyle maximizedTopLineStyle{adaptive_taskbar_morph::SceneTopLineStyle::UseGlobal};
+    adaptive_taskbar_morph::AnimationPolicy animationPolicy{adaptive_taskbar_morph::AnimationPolicy::FollowWindows};
+    bool enabledAnimation{true};
+    int animationDurationMs{260};
+    int captureGracePeriodMs{3000};
+    int desktopTopInset{0};
+    int desktopBottomInset{4};
+    int desktopCornerRadius{10};
+    int maximizedTopInset{0};
+    int maximizedBottomInset{0};
+    int maximizedCornerRadius{0};
+    winrt::Windows::UI::Color desktopTintColor{0xFF, 0x30, 0x32, 0x38};
+    double desktopTintOpacity{0.18};
+    winrt::Windows::UI::Color maximizedTintColor{0xFF, 0x10, 0x12, 0x18};
+    winrt::Windows::UI::Color fallbackColor{0xFF, 0x10, 0x12, 0x18};
+    int blurAmount{20};
+    bool adaptiveColor{true};
+    double adaptiveStrength{0.65};
+    adaptive_taskbar_morph::FullscreenBehavior fullscreenBehavior{adaptive_taskbar_morph::FullscreenBehavior::Ignore};
+    bool treatFullscreenAsMaximized{false};
     std::unordered_set<std::wstring> excludedPrograms;
-    bool debugLogging;
+    adaptive_taskbar_morph::ForegroundDiagnosticOverride foregroundOverride{adaptive_taskbar_morph::ForegroundDiagnosticOverride::Automatic};
+    bool debugLogging{false};
 };
 
 Settings g_settings{};
@@ -668,121 +927,113 @@ std::wstring Uppercase(std::wstring value) {
     return value;
 }
 
-adaptive_taskbar_morph::Preset ParsePreset(PCWSTR value) {
-    using adaptive_taskbar_morph::Preset;
-    if (value && wcscmp(value, L"minimal") == 0) {
-        return Preset::Minimal;
-    }
-    if (value && wcscmp(value, L"alwaysCapsules") == 0) {
-        return Preset::AlwaysCapsules;
-    }
-    if (value && wcscmp(value, L"alwaysFullBar") == 0) {
-        return Preset::AlwaysFullBar;
-    }
-    return Preset::AdaptiveMorph;
-}
-
-adaptive_taskbar_morph::SceneMode ParseSceneMode(PCWSTR value) {
-    using adaptive_taskbar_morph::SceneMode;
-    if (value && wcscmp(value, L"capsules") == 0) {
-        return SceneMode::Capsules;
-    }
-    if (value && wcscmp(value, L"fullBar") == 0) {
-        return SceneMode::FullBar;
-    }
-    if (value && wcscmp(value, L"windowsDefault") == 0) {
-        return SceneMode::WindowsDefault;
-    }
-    if (value && wcscmp(value, L"transparent") == 0) {
-        return SceneMode::Transparent;
-    }
-    return SceneMode::UsePreset;
-}
-
 void LoadSettings() {
     std::lock_guard lock(g_settingsMutex);
     PCWSTR preset = Wh_GetStringSetting(L"preset");
     PCWSTR desktopMode = Wh_GetStringSetting(L"scenes.desktop");
     PCWSTR windowedMode = Wh_GetStringSetting(L"scenes.windowed");
     PCWSTR maximizedMode = Wh_GetStringSetting(L"scenes.maximized");
-    g_settings.preset = ParsePreset(preset);
-    g_settings.desktopMode = ParseSceneMode(desktopMode);
-    g_settings.windowedMode = ParseSceneMode(windowedMode);
-    g_settings.maximizedMode = ParseSceneMode(maximizedMode);
+    g_settings.preset = adaptive_taskbar_morph::ParsePreset(preset);
+    g_settings.desktopMode = adaptive_taskbar_morph::ParseSceneMode(desktopMode);
+    g_settings.windowedMode = adaptive_taskbar_morph::ParseSceneMode(windowedMode);
+    g_settings.maximizedMode = adaptive_taskbar_morph::ParseSceneMode(maximizedMode);
     Wh_FreeStringSetting(preset);
     Wh_FreeStringSetting(desktopMode);
     Wh_FreeStringSetting(windowedMode);
     Wh_FreeStringSetting(maximizedMode);
 
-    g_settings.enabledAnimation =
-        Wh_GetIntSetting(L"behavior.enableAnimation");
-    g_settings.animationDurationMs =
-        std::clamp(Wh_GetIntSetting(L"behavior.animationDurationMs"), 0, 5000);
-    g_settings.desktopTopInset =
-        std::clamp(Wh_GetIntSetting(L"capsuleAppearance.topInset"), 0, 24);
-    g_settings.desktopBottomInset =
-        std::clamp(Wh_GetIntSetting(L"capsuleAppearance.bottomInset"), 0, 24);
-    g_settings.desktopCornerRadius =
-        std::clamp(
-            Wh_GetIntSetting(L"capsuleAppearance.cornerRadius"), 0, 40);
-    g_settings.maximizedTopInset =
-        std::clamp(Wh_GetIntSetting(L"fullBarAppearance.topInset"), 0, 24);
-    g_settings.maximizedBottomInset =
-        std::clamp(
-            Wh_GetIntSetting(L"fullBarAppearance.bottomInset"), 0, 24);
-    g_settings.maximizedCornerRadius =
-        std::clamp(
-            Wh_GetIntSetting(L"fullBarAppearance.cornerRadius"), 0, 40);
+    PCWSTR adaptiveProfile = Wh_GetStringSetting(L"adaptiveProfile");
+    int legacyStrength = Wh_GetIntSetting(L"fullBarAppearance.adaptiveStrength");
+    bool hasLegacyStrength = (legacyStrength > 0);
+    g_settings.adaptiveProfile = adaptive_taskbar_morph::ParseAdaptiveProfileWithLegacyFallback(
+        adaptiveProfile, hasLegacyStrength, legacyStrength);
+    Wh_FreeStringSetting(adaptiveProfile);
 
-    const winrt::Windows::UI::Color desktopTintFallback{
-        0xFF, 0x30, 0x32, 0x38};
-    const winrt::Windows::UI::Color maximizedTintFallback{
-        0xFF, 0x10, 0x12, 0x18};
+    PCWSTR topLine = Wh_GetStringSetting(L"topLine");
+    g_settings.topLineStyle = adaptive_taskbar_morph::ParseTopLineStyle(topLine);
+    Wh_FreeStringSetting(topLine);
 
-    PCWSTR desktopColor =
-        Wh_GetStringSetting(L"capsuleAppearance.tintColor");
-    PCWSTR maximizedColor =
-        Wh_GetStringSetting(L"fullBarAppearance.fallbackColor");
-    int desktopTintOpacity =
-        std::clamp(
-            Wh_GetIntSetting(L"capsuleAppearance.tintOpacity"), 0, 100);
-    g_settings.desktopTintColor =
-        ParseColor(desktopColor, desktopTintFallback);
-    g_settings.maximizedTintColor =
-        ParseColor(maximizedColor, maximizedTintFallback);
+    PCWSTR desktopTopLine = Wh_GetStringSetting(L"topLineOverrides.desktop");
+    PCWSTR windowedTopLine = Wh_GetStringSetting(L"topLineOverrides.windowed");
+    PCWSTR maximizedTopLine = Wh_GetStringSetting(L"topLineOverrides.maximized");
+    g_settings.desktopTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(desktopTopLine);
+    g_settings.windowedTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(windowedTopLine);
+    g_settings.maximizedTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(maximizedTopLine);
+    Wh_FreeStringSetting(desktopTopLine);
+    Wh_FreeStringSetting(windowedTopLine);
+    Wh_FreeStringSetting(maximizedTopLine);
+
+    PCWSTR animationPolicy = Wh_GetStringSetting(L"animationPolicy");
+    int legacyEnableAnimation = Wh_GetIntSetting(L"behavior.enableAnimation");
+    bool hasLegacyEnableAnimation = (animationPolicy == nullptr || *animationPolicy == L'\0');
+    g_settings.animationPolicy = adaptive_taskbar_morph::ParseAnimationPolicyWithLegacyFallback(
+        animationPolicy, hasLegacyEnableAnimation, legacyEnableAnimation != 0);
+    g_settings.enabledAnimation = (g_settings.animationPolicy != adaptive_taskbar_morph::AnimationPolicy::Off);
+    Wh_FreeStringSetting(animationPolicy);
+
+    int rawDuration = Wh_GetIntSetting(L"behavior.animationDurationMs");
+    if (rawDuration <= 0) {
+        rawDuration = Wh_GetIntSetting(L"behavior.animationDuration");
+    }
+    g_settings.animationDurationMs = adaptive_taskbar_morph::ClampTransitionDuration(rawDuration);
+
+    int rawGrace = Wh_GetIntSetting(L"behavior.captureGracePeriodMs");
+    if (rawGrace <= 0) {
+        rawGrace = Wh_GetIntSetting(L"behavior.captureGracePeriod");
+    }
+    g_settings.captureGracePeriodMs = adaptive_taskbar_morph::ClampCaptureGracePeriod(rawGrace);
+
+    g_settings.desktopTopInset = std::clamp(Wh_GetIntSetting(L"capsuleAppearance.topInset"), 0, 24);
+    g_settings.desktopBottomInset = std::clamp(Wh_GetIntSetting(L"capsuleAppearance.bottomInset"), 0, 24);
+    g_settings.desktopCornerRadius = std::clamp(Wh_GetIntSetting(L"capsuleAppearance.cornerRadius"), 0, 40);
+    g_settings.maximizedTopInset = std::clamp(Wh_GetIntSetting(L"fullBarAppearance.topInset"), 0, 24);
+    g_settings.maximizedBottomInset = std::clamp(Wh_GetIntSetting(L"fullBarAppearance.bottomInset"), 0, 24);
+    g_settings.maximizedCornerRadius = std::clamp(Wh_GetIntSetting(L"fullBarAppearance.cornerRadius"), 0, 40);
+
+    const winrt::Windows::UI::Color desktopTintFallback{0xFF, 0x30, 0x32, 0x38};
+    const winrt::Windows::UI::Color neutralFallbackColor{0xFF, 0x10, 0x12, 0x18};
+
+    PCWSTR desktopColor = Wh_GetStringSetting(L"capsuleAppearance.tintColor");
+    PCWSTR fallbackColor = Wh_GetStringSetting(L"fullBarAppearance.fallbackColor");
+    PCWSTR staticColor = Wh_GetStringSetting(L"fullBarAppearance.staticColor");
+
+    int desktopTintOpacity = std::clamp(Wh_GetIntSetting(L"capsuleAppearance.tintOpacity"), 0, 100);
+    g_settings.desktopTintColor = ParseColor(desktopColor, desktopTintFallback);
+
+    g_settings.fallbackColor = ParseColor(fallbackColor, neutralFallbackColor);
+    winrt::Windows::UI::Color staticColorFallback = (fallbackColor && *fallbackColor)
+        ? g_settings.fallbackColor
+        : neutralFallbackColor;
+    g_settings.maximizedTintColor = ParseColor(staticColor, staticColorFallback);
+
     g_settings.desktopTintOpacity = desktopTintOpacity / 100.0;
-    g_settings.blurAmount =
-        std::clamp(
-            Wh_GetIntSetting(L"capsuleAppearance.blurAmount"), 0, 100);
+    g_settings.blurAmount = std::clamp(Wh_GetIntSetting(L"capsuleAppearance.blurAmount"), 0, 100);
 
     Wh_FreeStringSetting(desktopColor);
-    Wh_FreeStringSetting(maximizedColor);
+    Wh_FreeStringSetting(fallbackColor);
+    Wh_FreeStringSetting(staticColor);
 
-    PCWSTR colorMode =
-        Wh_GetStringSetting(L"fullBarAppearance.colorMode");
-    g_settings.adaptiveColor =
-        !colorMode || wcscmp(colorMode, L"static") != 0;
+    PCWSTR colorMode = Wh_GetStringSetting(L"fullBarAppearance.colorMode");
+    g_settings.adaptiveColor = !colorMode || wcscmp(colorMode, L"static") != 0;
     Wh_FreeStringSetting(colorMode);
-    g_settings.adaptiveStrength =
-        std::clamp(
-            Wh_GetIntSetting(L"fullBarAppearance.adaptiveStrength"), 0, 100) /
-        100.0;
-    g_settings.debugLogging =
-        Wh_GetIntSetting(L"advanced.debugLogging");
-    g_runtimeTraceEnabled.store(
-        g_settings.debugLogging, std::memory_order_release);
 
-    PCWSTR fullscreenBehavior =
-        Wh_GetStringSetting(L"behavior.fullscreen");
-    g_settings.treatFullscreenAsMaximized =
-        fullscreenBehavior &&
-        wcscmp(fullscreenBehavior, L"useMaximizedProfile") == 0;
+    g_settings.adaptiveStrength = 0.65;
+
+    g_settings.debugLogging = Wh_GetIntSetting(L"advanced.debugLogging");
+    g_runtimeTraceEnabled.store(g_settings.debugLogging, std::memory_order_release);
+
+    PCWSTR fullscreenBehavior = Wh_GetStringSetting(L"behavior.fullscreen");
+    g_settings.fullscreenBehavior = adaptive_taskbar_morph::ParseFullscreenBehavior(fullscreenBehavior);
+    g_settings.treatFullscreenAsMaximized = (g_settings.fullscreenBehavior == adaptive_taskbar_morph::FullscreenBehavior::UseMaximized);
     Wh_FreeStringSetting(fullscreenBehavior);
+
+    PCWSTR foregroundOverride = Wh_GetStringSetting(L"advanced.foregroundOverride");
+    g_settings.foregroundOverride = adaptive_taskbar_morph::ParseForegroundDiagnosticOverride(foregroundOverride);
+    Wh_FreeStringSetting(foregroundOverride);
 
     g_settings.excludedPrograms.clear();
     for (int i = 0;; i++) {
-        PCWSTR value =
-            Wh_GetStringSetting(L"behavior.excludedPrograms[%d]", i);
+        PCWSTR value = Wh_GetStringSetting(L"behavior.excludedPrograms[%d]", i);
         bool hasValue = value && *value;
         if (hasValue) {
             g_settings.excludedPrograms.insert(Uppercase(value));

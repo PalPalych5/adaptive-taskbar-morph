@@ -94,6 +94,9 @@ Set-RegistryValue $settingsPath 'preset' String 'adaptiveMorph'
 Set-RegistryValue $settingsPath 'scenes.desktop' String 'usePreset'
 Set-RegistryValue $settingsPath 'scenes.windowed' String 'usePreset'
 Set-RegistryValue $settingsPath 'scenes.maximized' String 'usePreset'
+Set-RegistryValue $settingsPath 'adaptiveProfile' String 'balanced'
+Set-RegistryValue $settingsPath 'topLine' String 'neutral'
+Set-RegistryValue $settingsPath 'animationPolicy' String 'followWindows'
 Set-RegistryValue $settingsPath 'capsuleAppearance.tintColor' String '#303238'
 Set-RegistryValue $settingsPath 'capsuleAppearance.tintOpacity' DWord 18
 Set-RegistryValue $settingsPath 'capsuleAppearance.blurAmount' DWord 20
@@ -101,15 +104,19 @@ Set-RegistryValue $settingsPath 'capsuleAppearance.cornerRadius' DWord 10
 Set-RegistryValue $settingsPath 'capsuleAppearance.topInset' DWord 0
 Set-RegistryValue $settingsPath 'capsuleAppearance.bottomInset' DWord 4
 Set-RegistryValue $settingsPath 'fullBarAppearance.colorMode' String 'adaptive'
+Set-RegistryValue $settingsPath 'fullBarAppearance.staticColor' String '#101218'
 Set-RegistryValue $settingsPath 'fullBarAppearance.fallbackColor' String '#101218'
-Set-RegistryValue $settingsPath 'fullBarAppearance.adaptiveStrength' DWord 65
 Set-RegistryValue $settingsPath 'fullBarAppearance.cornerRadius' DWord 0
 Set-RegistryValue $settingsPath 'fullBarAppearance.topInset' DWord 0
 Set-RegistryValue $settingsPath 'fullBarAppearance.bottomInset' DWord 0
-Set-RegistryValue $settingsPath 'behavior.enableAnimation' DWord 1
+Set-RegistryValue $settingsPath 'topLineOverrides.desktop' String 'useGlobal'
+Set-RegistryValue $settingsPath 'topLineOverrides.windowed' String 'useGlobal'
+Set-RegistryValue $settingsPath 'topLineOverrides.maximized' String 'useGlobal'
 Set-RegistryValue $settingsPath 'behavior.animationDurationMs' DWord 260
+Set-RegistryValue $settingsPath 'behavior.captureGracePeriodMs' DWord 3000
 Set-RegistryValue $settingsPath 'behavior.fullscreen' String 'ignore'
 Set-RegistryValue $settingsPath 'behavior.excludedPrograms[0]' String ''
+Set-RegistryValue $settingsPath 'advanced.foregroundOverride' String 'automatic'
 Set-RegistryValue $settingsPath 'advanced.debugLogging' DWord `
     ([int][bool]$DebugLogging)
 
