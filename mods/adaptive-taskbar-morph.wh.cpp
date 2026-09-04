@@ -294,7 +294,13 @@ Windows или прозрачный фон.
 */
 // ==/WindhawkModSettings==
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
 
 namespace adaptive_taskbar_morph {
 
@@ -743,6 +749,455 @@ constexpr bool UsesAdaptiveInput(VisualMode mode,
     return UsesAdaptiveBackground(mode, isFullBarAdaptive) ||
            UsesAdaptiveLine(lineStyle, mode) ||
            UsesAdaptiveForeground(mode, isAutomaticForeground, isFullBarAdaptive);
+}
+
+// Named internal constants for Slice 4 spatial palette core
+constexpr double kMaxSafeLuminanceCeiling = 180.0;
+constexpr uint8_t kMaxSafeChannelCeiling = 195;
+constexpr double kMaxSafeChroma = 160.0;
+constexpr double kOutlierDistanceFactor = 2.5;
+constexpr double kMinOutlierDistanceThreshold = 35.0;
+
+constexpr double kCohesionDistanceThreshold = 80.0;
+constexpr double kCohesionBlendFactor = 0.20;
+
+constexpr double kProfileChromaScaleSubtle = 0.50;
+constexpr double kProfileChromaScaleBalanced = 0.85;
+constexpr double kProfileChromaScaleVibrant = 1.15;
+constexpr double kProfileSpatialContrastSubtle = 0.75;
+constexpr double kProfileSpatialContrastBalanced = 1.0;
+constexpr double kProfileSpatialContrastVibrant = 1.10;
+
+constexpr double kPaletteChangeThresholdSubtle = 5.0;
+constexpr double kPaletteChangeThresholdBalanced = 3.5;
+constexpr double kPaletteChangeThresholdVibrant = 2.5;
+
+struct RgbColor {
+    uint8_t r{0};
+    uint8_t g{0};
+    uint8_t b{0};
+
+    constexpr bool operator==(const RgbColor& other) const = default;
+};
+
+struct SpatialPalette {
+    RgbColor left{};
+    RgbColor center{};
+    RgbColor right{};
+
+    constexpr bool operator==(const SpatialPalette& other) const = default;
+};
+
+struct SpatialSampleSet {
+    std::vector<RgbColor> left;
+    std::vector<RgbColor> center;
+    std::vector<RgbColor> right;
+};
+
+constexpr size_t kMinimumSamplesPerSpatialZone = 3;
+constexpr size_t kSpatialZoneCount = 3;
+constexpr size_t kSpatialCaptureSampleCount =
+    kMinimumSamplesPerSpatialZone * kSpatialZoneCount;
+
+inline SpatialSampleSet PartitionSpatialSamples(
+    std::span<const RgbColor> orderedSamples) {
+    SpatialSampleSet result;
+    if (orderedSamples.size() < kSpatialCaptureSampleCount) {
+        return result;
+    }
+
+    result.left.assign(
+        orderedSamples.begin(),
+        orderedSamples.begin() + kMinimumSamplesPerSpatialZone);
+    result.center.assign(
+        orderedSamples.begin() + kMinimumSamplesPerSpatialZone,
+        orderedSamples.begin() + kMinimumSamplesPerSpatialZone * 2);
+    result.right.assign(
+        orderedSamples.begin() + kMinimumSamplesPerSpatialZone * 2,
+        orderedSamples.begin() + kSpatialCaptureSampleCount);
+    return result;
+}
+
+constexpr double InternalLuminance(RgbColor c) {
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
+constexpr uint8_t ClampByte(double val) {
+    return static_cast<uint8_t>(
+        val <= 0.0 ? 0 : val >= 255.0 ? 255 : static_cast<int>(val + 0.5));
+}
+
+inline double SrgbChannelToLinear(uint8_t c) {
+    double v = static_cast<double>(c) / 255.0;
+    return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+}
+
+inline uint8_t LinearChannelToSrgb(double lin) {
+    double c = lin <= 0.0031308 ? 12.92 * lin : 1.055 * std::pow(std::max(0.0, lin), 1.0 / 2.4) - 0.055;
+    return ClampByte(c * 255.0);
+}
+
+inline double LinearColorDistance(RgbColor first, RgbColor second) {
+    double red = SrgbChannelToLinear(first.r) -
+                 SrgbChannelToLinear(second.r);
+    double green = SrgbChannelToLinear(first.g) -
+                   SrgbChannelToLinear(second.g);
+    double blue = SrgbChannelToLinear(first.b) -
+                  SrgbChannelToLinear(second.b);
+    return std::sqrt(red * red + green * green + blue * blue) * 255.0;
+}
+
+inline RgbColor MixLinearLight(RgbColor from, RgbColor to, double amount) {
+    double blend = std::clamp(amount, 0.0, 1.0);
+    auto MixChannel = [blend](uint8_t first, uint8_t second) {
+        double linearFirst = SrgbChannelToLinear(first);
+        double linearSecond = SrgbChannelToLinear(second);
+        return LinearChannelToSrgb(
+            linearFirst + (linearSecond - linearFirst) * blend);
+    };
+    return {
+        MixChannel(from.r, to.r),
+        MixChannel(from.g, to.g),
+        MixChannel(from.b, to.b),
+    };
+}
+
+inline RgbColor ConstrainPaletteColor(RgbColor color) {
+    double red = color.r;
+    double green = color.g;
+    double blue = color.b;
+    double luminance = InternalLuminance(color);
+    if (luminance > kMaxSafeLuminanceCeiling) {
+        double scale = kMaxSafeLuminanceCeiling / luminance;
+        red *= scale;
+        green *= scale;
+        blue *= scale;
+    }
+
+    double maximum = std::max({red, green, blue});
+    double minimum = std::min({red, green, blue});
+    double chroma = maximum - minimum;
+    if (chroma > kMaxSafeChroma) {
+        double constrainedLuminance =
+            0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        double scale = kMaxSafeChroma / chroma;
+        red = constrainedLuminance + (red - constrainedLuminance) * scale;
+        green = constrainedLuminance + (green - constrainedLuminance) * scale;
+        blue = constrainedLuminance + (blue - constrainedLuminance) * scale;
+    }
+
+    maximum = std::max({red, green, blue});
+    if (maximum > kMaxSafeChannelCeiling) {
+        double scale = static_cast<double>(kMaxSafeChannelCeiling) / maximum;
+        red *= scale;
+        green *= scale;
+        blue *= scale;
+    }
+    return {ClampByte(red), ClampByte(green), ClampByte(blue)};
+}
+
+inline RgbColor ReduceZoneRobustly(std::span<const RgbColor> samples) {
+    if (samples.empty()) {
+        return RgbColor{16, 18, 24};
+    }
+    if (samples.size() == 1) {
+        return ConstrainPaletteColor(samples[0]);
+    }
+
+    std::vector<uint8_t> rVals;
+    std::vector<uint8_t> gVals;
+    std::vector<uint8_t> bVals;
+    rVals.reserve(samples.size());
+    gVals.reserve(samples.size());
+    bVals.reserve(samples.size());
+    for (const auto& s : samples) {
+        rVals.push_back(s.r);
+        gVals.push_back(s.g);
+        bVals.push_back(s.b);
+    }
+    std::sort(rVals.begin(), rVals.end());
+    std::sort(gVals.begin(), gVals.end());
+    std::sort(bVals.begin(), bVals.end());
+
+    size_t midIdx = samples.size() / 2;
+    RgbColor medianColor{rVals[midIdx], gVals[midIdx], bVals[midIdx]};
+
+    std::vector<double> distances;
+    distances.reserve(samples.size());
+    for (const auto& s : samples) {
+        distances.push_back(LinearColorDistance(s, medianColor));
+    }
+    std::vector<double> sortedDistances = distances;
+    std::sort(sortedDistances.begin(), sortedDistances.end());
+    double medianDist = sortedDistances[midIdx];
+
+    double rejectionThreshold = std::max(
+        kMinOutlierDistanceThreshold, kOutlierDistanceFactor * medianDist);
+
+    std::vector<RgbColor> kept;
+    kept.reserve(samples.size());
+    for (size_t i = 0; i < samples.size(); ++i) {
+        if (distances[i] <= rejectionThreshold) {
+            kept.push_back(samples[i]);
+        }
+    }
+    if (kept.empty()) {
+        kept.assign(samples.begin(), samples.end());
+    }
+
+    double linR = 0.0;
+    double linG = 0.0;
+    double linB = 0.0;
+    for (const auto& k : kept) {
+        linR += SrgbChannelToLinear(k.r);
+        linG += SrgbChannelToLinear(k.g);
+        linB += SrgbChannelToLinear(k.b);
+    }
+    double count = static_cast<double>(kept.size());
+    linR /= count;
+    linG /= count;
+    linB /= count;
+
+    uint8_t srgbR = LinearChannelToSrgb(linR);
+    uint8_t srgbG = LinearChannelToSrgb(linG);
+    uint8_t srgbB = LinearChannelToSrgb(linB);
+    RgbColor result{srgbR, srgbG, srgbB};
+
+    return ConstrainPaletteColor(result);
+}
+
+inline SpatialPalette HarmonizeSpatialStops(const SpatialPalette& rawPalette) {
+    SpatialPalette harmonized = rawPalette;
+    double distLeftCenter = LinearColorDistance(
+        rawPalette.left, rawPalette.center);
+    double distCenterRight = LinearColorDistance(
+        rawPalette.center, rawPalette.right);
+
+    bool harmonizeLeft = distLeftCenter > kCohesionDistanceThreshold;
+    bool harmonizeRight = distCenterRight > kCohesionDistanceThreshold;
+
+    if (!harmonizeLeft && !harmonizeRight) {
+        return harmonized;
+    }
+
+    double blend = kCohesionBlendFactor;
+
+    if (harmonizeLeft) {
+        auto midpoint = MixLinearLight(
+            rawPalette.left, rawPalette.center, 0.5);
+        harmonized.left = MixLinearLight(
+            rawPalette.left, midpoint, blend);
+    }
+
+    if (harmonizeRight) {
+        auto midpoint = MixLinearLight(
+            rawPalette.center, rawPalette.right, 0.5);
+        harmonized.right = MixLinearLight(
+            rawPalette.right, midpoint, blend);
+    }
+
+    if (harmonizeLeft && harmonizeRight) {
+        auto edgeMidpoint = MixLinearLight(
+            rawPalette.left, rawPalette.right, 0.5);
+        auto weightedMidpoint = MixLinearLight(
+            rawPalette.center, edgeMidpoint, 0.5);
+        harmonized.center = MixLinearLight(
+            rawPalette.center, weightedMidpoint, blend);
+    } else if (harmonizeLeft) {
+        auto midpoint = MixLinearLight(
+            rawPalette.left, rawPalette.center, 0.5);
+        harmonized.center = MixLinearLight(
+            rawPalette.center, midpoint, blend);
+    } else if (harmonizeRight) {
+        auto midpoint = MixLinearLight(
+            rawPalette.center, rawPalette.right, 0.5);
+        harmonized.center = MixLinearLight(
+            rawPalette.center, midpoint, blend);
+    }
+
+    return harmonized;
+}
+
+inline RgbColor ApplyProfileToColor(RgbColor color, AdaptiveProfile profile) {
+    double chromaScale = kProfileChromaScaleBalanced;
+    switch (profile) {
+        case AdaptiveProfile::Subtle:
+            chromaScale = kProfileChromaScaleSubtle;
+            break;
+        case AdaptiveProfile::Balanced:
+            chromaScale = kProfileChromaScaleBalanced;
+            break;
+        case AdaptiveProfile::Vibrant:
+            chromaScale = kProfileChromaScaleVibrant;
+            break;
+    }
+
+    double lum = InternalLuminance(color);
+    double adjR = lum + (static_cast<double>(color.r) - lum) * chromaScale;
+    double adjG = lum + (static_cast<double>(color.g) - lum) * chromaScale;
+    double adjB = lum + (static_cast<double>(color.b) - lum) * chromaScale;
+
+    return ConstrainPaletteColor(
+        RgbColor{ClampByte(adjR), ClampByte(adjG), ClampByte(adjB)});
+}
+
+constexpr double ProfileSpatialContrastScale(AdaptiveProfile profile) {
+    switch (profile) {
+        case AdaptiveProfile::Subtle:
+            return kProfileSpatialContrastSubtle;
+        case AdaptiveProfile::Balanced:
+            return kProfileSpatialContrastBalanced;
+        case AdaptiveProfile::Vibrant:
+            return kProfileSpatialContrastVibrant;
+    }
+    return kProfileSpatialContrastBalanced;
+}
+
+inline SpatialPalette ApplyPaletteProfile(const SpatialPalette& palette, AdaptiveProfile profile) {
+    SpatialPalette profiled{
+        .left = ApplyProfileToColor(palette.left, profile),
+        .center = ApplyProfileToColor(palette.center, profile),
+        .right = ApplyProfileToColor(palette.right, profile),
+    };
+
+    std::array<double, 3> anchor{
+        (SrgbChannelToLinear(profiled.left.r) +
+         SrgbChannelToLinear(profiled.center.r) +
+         SrgbChannelToLinear(profiled.right.r)) /
+            3.0,
+        (SrgbChannelToLinear(profiled.left.g) +
+         SrgbChannelToLinear(profiled.center.g) +
+         SrgbChannelToLinear(profiled.right.g)) /
+            3.0,
+        (SrgbChannelToLinear(profiled.left.b) +
+         SrgbChannelToLinear(profiled.center.b) +
+         SrgbChannelToLinear(profiled.right.b)) /
+            3.0,
+    };
+    double contrastScale = ProfileSpatialContrastScale(profile);
+    auto ApplySpatialContrast = [&](RgbColor color) {
+        auto ScaleChannel = [&](uint8_t channel, double channelAnchor) {
+            double linear = SrgbChannelToLinear(channel);
+            return LinearChannelToSrgb(std::clamp(
+                channelAnchor + (linear - channelAnchor) * contrastScale,
+                0.0, 1.0));
+        };
+        return ConstrainPaletteColor({
+            ScaleChannel(color.r, anchor[0]),
+            ScaleChannel(color.g, anchor[1]),
+            ScaleChannel(color.b, anchor[2]),
+        });
+    };
+    return {
+        .left = ApplySpatialContrast(profiled.left),
+        .center = ApplySpatialContrast(profiled.center),
+        .right = ApplySpatialContrast(profiled.right),
+    };
+}
+
+inline SpatialPalette BuildSpatialPalette(
+    const SpatialSampleSet& samples,
+    AdaptiveProfile profile = AdaptiveProfile::Balanced) {
+    RgbColor rawLeft = ReduceZoneRobustly(samples.left);
+    RgbColor rawCenter = ReduceZoneRobustly(samples.center);
+    RgbColor rawRight = ReduceZoneRobustly(samples.right);
+
+    SpatialPalette rawPalette{rawLeft, rawCenter, rawRight};
+    SpatialPalette profiled = ApplyPaletteProfile(rawPalette, profile);
+    return HarmonizeSpatialStops(profiled);
+}
+
+struct PerceptualColor {
+    double lightness;
+    double greenRed;
+    double blueYellow;
+};
+
+inline PerceptualColor ToPerceptualColor(RgbColor color) {
+    double red = SrgbChannelToLinear(color.r);
+    double green = SrgbChannelToLinear(color.g);
+    double blue = SrgbChannelToLinear(color.b);
+    double l = std::cbrt(0.4122214708 * red + 0.5363325363 * green +
+                         0.0514459929 * blue);
+    double m = std::cbrt(0.2119034982 * red + 0.6806995451 * green +
+                         0.1073969566 * blue);
+    double s = std::cbrt(0.0883024619 * red + 0.2817188376 * green +
+                         0.6299787005 * blue);
+    return {
+        .lightness = 0.2104542553 * l + 0.7936177850 * m -
+                     0.0040720468 * s,
+        .greenRed = 1.9779984951 * l - 2.4285922050 * m +
+                    0.4505937099 * s,
+        .blueYellow = 0.0259040371 * l + 0.7827717662 * m -
+                      0.8086757660 * s,
+    };
+}
+
+inline double PerceptualColorDistance(RgbColor first, RgbColor second) {
+    auto a = ToPerceptualColor(first);
+    auto b = ToPerceptualColor(second);
+    double deltaL = (a.lightness - b.lightness) * 100.0;
+    double deltaA = (a.greenRed - b.greenRed) * 100.0;
+    double deltaB = (a.blueYellow - b.blueYellow) * 100.0;
+    return std::sqrt(deltaL * deltaL + deltaA * deltaA + deltaB * deltaB);
+}
+
+constexpr double PaletteChangeThreshold(AdaptiveProfile profile) {
+    switch (profile) {
+        case AdaptiveProfile::Subtle:
+            return kPaletteChangeThresholdSubtle;
+        case AdaptiveProfile::Balanced:
+            return kPaletteChangeThresholdBalanced;
+        case AdaptiveProfile::Vibrant:
+            return kPaletteChangeThresholdVibrant;
+    }
+    return kPaletteChangeThresholdBalanced;
+}
+
+inline bool ShouldAcceptPaletteChange(
+    const SpatialPalette& current,
+    const SpatialPalette& candidate,
+    AdaptiveProfile profile = AdaptiveProfile::Balanced) {
+    double threshold = PaletteChangeThreshold(profile);
+    return PerceptualColorDistance(current.left, candidate.left) >= threshold ||
+           PerceptualColorDistance(current.center, candidate.center) >= threshold ||
+           PerceptualColorDistance(current.right, candidate.right) >= threshold;
+}
+
+constexpr RgbColor InterpolateColor(RgbColor from, RgbColor to, double progress) {
+    double p = std::clamp(progress, 0.0, 1.0);
+    return RgbColor{
+        .r = ClampByte(from.r + (static_cast<double>(to.r) - from.r) * p),
+        .g = ClampByte(from.g + (static_cast<double>(to.g) - from.g) * p),
+        .b = ClampByte(from.b + (static_cast<double>(to.b) - from.b) * p),
+    };
+}
+
+constexpr SpatialPalette InterpolateSpatialPalette(
+    const SpatialPalette& from,
+    const SpatialPalette& to,
+    double progress) {
+    double p = std::clamp(progress, 0.0, 1.0);
+    return SpatialPalette{
+        .left = InterpolateColor(from.left, to.left, p),
+        .center = InterpolateColor(from.center, to.center, p),
+        .right = InterpolateColor(from.right, to.right, p),
+    };
+}
+
+inline SpatialPalette BlendSpatialPalette(
+    const SpatialPalette& palette,
+    RgbColor tint,
+    double strength) {
+    double amount = std::clamp(strength, 0.0, 1.0);
+    return {
+        .left = ConstrainPaletteColor(
+            InterpolateColor(tint, palette.left, amount)),
+        .center = ConstrainPaletteColor(
+            InterpolateColor(tint, palette.center, amount)),
+        .right = ConstrainPaletteColor(
+            InterpolateColor(tint, palette.right, amount)),
+    };
 }
 
 }  // namespace adaptive_taskbar_morph
@@ -1636,164 +2091,6 @@ struct AdaptiveColorTriplet {
     winrt::Windows::UI::Color base{};
 };
 
-constexpr BYTE ClampColorChannel(double value) {
-    return static_cast<BYTE>(
-        value <= 0 ? 0 : value >= 255 ? 255 : value + 0.5);
-}
-
-static_assert(ClampColorChannel(-1) == 0);
-static_assert(ClampColorChannel(300) == 255);
-
-constexpr double AdaptiveLuminance(
-    winrt::Windows::UI::Color color) {
-    return 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
-}
-
-constexpr int ColorChannelRange(winrt::Windows::UI::Color color) {
-    return static_cast<int>(std::max({color.R, color.G, color.B})) -
-           static_cast<int>(std::min({color.R, color.G, color.B}));
-}
-
-constexpr winrt::Windows::UI::Color NormalizeLiveAdaptiveColor(
-    winrt::Windows::UI::Color color) {
-    double red = color.R;
-    double green = color.G;
-    double blue = color.B;
-    double luminance = AdaptiveLuminance(color);
-    if (luminance <= 4.0) {
-        return {0xFF, 0, 0, 0};
-    }
-
-    constexpr double kMaximumLuminance = 48.0;
-    double targetLuminance =
-        std::min(luminance, kMaximumLuminance);
-    double luminanceScale = targetLuminance / luminance;
-    red *= luminanceScale;
-    green *= luminanceScale;
-    blue *= luminanceScale;
-
-    luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-    double maximum = std::max({red, green, blue});
-    double minimum = std::min({red, green, blue});
-    double range = maximum - minimum;
-    constexpr double kMaximumChannelRange = 96.0;
-    if (range > kMaximumChannelRange) {
-        double chromaScale = kMaximumChannelRange / range;
-        red = luminance + (red - luminance) * chromaScale;
-        green = luminance + (green - luminance) * chromaScale;
-        blue = luminance + (blue - luminance) * chromaScale;
-    }
-
-    return {
-        .A = 0xFF,
-        .R = ClampColorChannel(red),
-        .G = ClampColorChannel(green),
-        .B = ClampColorChannel(blue),
-    };
-}
-
-constexpr winrt::Windows::UI::Color ScaleLiveAdaptiveColor(
-    winrt::Windows::UI::Color color,
-    double scale) {
-    return {
-        .A = 0xFF,
-        .R = ClampColorChannel(color.R * scale),
-        .G = ClampColorChannel(color.G * scale),
-        .B = ClampColorChannel(color.B * scale),
-    };
-}
-
-constexpr AdaptiveColorTriplet BuildLiveAdaptiveTriplet(
-    const std::array<winrt::Windows::UI::Color, 5>& samples) {
-    uint64_t red = 0;
-    uint64_t green = 0;
-    uint64_t blue = 0;
-    uint64_t totalWeight = 0;
-    for (auto color : samples) {
-        int chroma = ColorChannelRange(color);
-        // Every region participates. Chroma can increase a region's
-        // influence, but never beyond twice the weight of a neutral region.
-        uint64_t weight =
-            64 + static_cast<uint64_t>(std::min(chroma, 64));
-        red += static_cast<uint64_t>(color.R) * weight;
-        green += static_cast<uint64_t>(color.G) * weight;
-        blue += static_cast<uint64_t>(color.B) * weight;
-        totalWeight += weight;
-    }
-
-    auto base = NormalizeLiveAdaptiveColor({
-        .A = 0xFF,
-        .R = static_cast<BYTE>(red / totalWeight),
-        .G = static_cast<BYTE>(green / totalWeight),
-        .B = static_cast<BYTE>(blue / totalWeight),
-    });
-    bool nearlyBlack = AdaptiveLuminance(base) <= 4.0;
-    auto edge = nearlyBlack ? winrt::Windows::UI::Color{0xFF, 0, 0, 0}
-                            : ScaleLiveAdaptiveColor(base, 0.78);
-    auto center =
-        nearlyBlack ? winrt::Windows::UI::Color{0xFF, 18, 18, 18}
-                    : base;
-    return {
-        .left = edge,
-        .center = center,
-        .right = edge,
-        .samples = samples,
-        .base = base,
-    };
-}
-
-constexpr std::array<winrt::Windows::UI::Color, 5>
-    kColorAmongWhiteAdaptiveSamples{
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0x50, 0x28},
-        winrt::Windows::UI::Color{0xFF, 0x28, 0x50, 0xFF},
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-    };
-constexpr auto kColorAmongWhiteAdaptiveGradient =
-    BuildLiveAdaptiveTriplet(kColorAmongWhiteAdaptiveSamples);
-static_assert(
-    static_cast<int>(std::max(
-        {kColorAmongWhiteAdaptiveGradient.center.R,
-         kColorAmongWhiteAdaptiveGradient.center.G,
-         kColorAmongWhiteAdaptiveGradient.center.B})) -
-        static_cast<int>(std::min(
-            {kColorAmongWhiteAdaptiveGradient.center.R,
-             kColorAmongWhiteAdaptiveGradient.center.G,
-             kColorAmongWhiteAdaptiveGradient.center.B})) >=
-    8);
-static_assert(kColorAmongWhiteAdaptiveGradient.center.R >
-              kColorAmongWhiteAdaptiveGradient.center.G);
-static_assert(kColorAmongWhiteAdaptiveGradient.center.B >
-              kColorAmongWhiteAdaptiveGradient.center.G);
-
-constexpr std::array<winrt::Windows::UI::Color, 5>
-    kSingleColorAmongNeutralAdaptiveSamples{
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0x28, 0x50},
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-        winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-    };
-constexpr auto kSingleColorAmongNeutralAdaptiveGradient =
-    BuildLiveAdaptiveTriplet(kSingleColorAmongNeutralAdaptiveSamples);
-static_assert(
-    ColorChannelRange(kSingleColorAmongNeutralAdaptiveGradient.center) <=
-    32);
-static_assert(kSingleColorAmongNeutralAdaptiveGradient.center.R >
-              kSingleColorAmongNeutralAdaptiveGradient.center.G);
-
-constexpr std::array<winrt::Windows::UI::Color, 5> kWhiteAdaptiveSamples{
-    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-    winrt::Windows::UI::Color{0xFF, 0xFF, 0xFF, 0xFF},
-};
-constexpr auto kWhiteAdaptiveGradient =
-    BuildLiveAdaptiveTriplet(kWhiteAdaptiveSamples);
-static_assert(AdaptiveLuminance(kWhiteAdaptiveGradient.center) <= 56.0);
-
 constexpr bool SameRgb(winrt::Windows::UI::Color first,
                        winrt::Windows::UI::Color second) {
     return first.R == second.R && first.G == second.G &&
@@ -1809,15 +2106,15 @@ constexpr winrt::Windows::UI::Color InterpolateAdaptiveColor(
     winrt::Windows::UI::Color from,
     winrt::Windows::UI::Color to,
     double easedProgress) {
-    double progress = std::clamp(easedProgress, 0.0, 1.0);
+    auto interpolated = adaptive_taskbar_morph::InterpolateColor(
+        adaptive_taskbar_morph::RgbColor{from.R, from.G, from.B},
+        adaptive_taskbar_morph::RgbColor{to.R, to.G, to.B},
+        easedProgress);
     return {
         .A = 0xFF,
-        .R = ClampColorChannel(
-            from.R + (static_cast<double>(to.R) - from.R) * progress),
-        .G = ClampColorChannel(
-            from.G + (static_cast<double>(to.G) - from.G) * progress),
-        .B = ClampColorChannel(
-            from.B + (static_cast<double>(to.B) - from.B) * progress),
+        .R = interpolated.r,
+        .G = interpolated.g,
+        .B = interpolated.b,
     };
 }
 
@@ -1854,67 +2151,26 @@ static_assert(
                              SmoothstepAdaptiveProgress(0.75))
         .B);
 
-constexpr int AbsoluteDelta(int first, int second) {
-    return first >= second ? first - second : second - first;
-}
-
-constexpr double AbsoluteDelta(double first, double second) {
-    return first >= second ? first - second : second - first;
-}
-
-constexpr bool ShouldApplyAdaptiveColors(
+bool ShouldApplyAdaptiveColors(
     const AdaptiveColorTriplet& previous,
-    const AdaptiveColorTriplet& next) {
-    int maximumChannelDelta = std::max(
-        {AbsoluteDelta(previous.center.R, next.center.R),
-         AbsoluteDelta(previous.center.G, next.center.G),
-         AbsoluteDelta(previous.center.B, next.center.B)});
-    double luminanceDelta =
-        AbsoluteDelta(AdaptiveLuminance(previous.center),
-                      AdaptiveLuminance(next.center));
-    return previous.sourceWindow != next.sourceWindow ||
-           maximumChannelDelta >= 8 || luminanceDelta >= 6.0;
-}
-
-constexpr std::array<winrt::Windows::UI::Color, 5> kBlackAdaptiveSamples{
-    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
-    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
-    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
-    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
-    winrt::Windows::UI::Color{0xFF, 0, 0, 0},
-};
-constexpr auto kBlackAdaptiveGradient =
-    BuildLiveAdaptiveTriplet(kBlackAdaptiveSamples);
-constexpr std::array<winrt::Windows::UI::Color, 5>
-    kNearBlackPurpleAdaptiveSamples{
-        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
-        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
-        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
-        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
-        winrt::Windows::UI::Color{0xFF, 0x0D, 0x02, 0x22},
+    const AdaptiveColorTriplet& next,
+    adaptive_taskbar_morph::AdaptiveProfile profile) {
+    if (previous.sourceWindow != next.sourceWindow) {
+        return true;
+    }
+    adaptive_taskbar_morph::SpatialPalette prevPalette{
+        .left = {previous.left.R, previous.left.G, previous.left.B},
+        .center = {previous.center.R, previous.center.G, previous.center.B},
+        .right = {previous.right.R, previous.right.G, previous.right.B},
     };
-constexpr auto kNearBlackPurpleAdaptiveGradient =
-    BuildLiveAdaptiveTriplet(kNearBlackPurpleAdaptiveSamples);
-static_assert(
-    AdaptiveLuminance(kNearBlackPurpleAdaptiveGradient.center) <= 8.0);
-static_assert(SameRgb(kBlackAdaptiveGradient.center,
-                      winrt::Windows::UI::Color{0xFF, 18, 18, 18}));
-static_assert(SameRgb(kBlackAdaptiveGradient.left,
-                      winrt::Windows::UI::Color{0xFF, 0, 0, 0}));
-static_assert(SameRgb(kWhiteAdaptiveGradient.left,
-                      kWhiteAdaptiveGradient.right));
-static_assert(ColorChannelRange(NormalizeLiveAdaptiveColor(
-                  winrt::Windows::UI::Color{0xFF, 0xFF, 0, 0})) <= 96);
-static_assert(!ShouldApplyAdaptiveColors(
-    AdaptiveColorTriplet{
-        .center = winrt::Windows::UI::Color{0xFF, 32, 32, 32}},
-    AdaptiveColorTriplet{
-        .center = winrt::Windows::UI::Color{0xFF, 39, 32, 32}}));
-static_assert(ShouldApplyAdaptiveColors(
-    AdaptiveColorTriplet{
-        .center = winrt::Windows::UI::Color{0xFF, 32, 32, 32}},
-    AdaptiveColorTriplet{
-        .center = winrt::Windows::UI::Color{0xFF, 40, 32, 32}}));
+    adaptive_taskbar_morph::SpatialPalette nextPalette{
+        .left = {next.left.R, next.left.G, next.left.B},
+        .center = {next.center.R, next.center.G, next.center.B},
+        .right = {next.right.R, next.right.G, next.right.B},
+    };
+    return adaptive_taskbar_morph::ShouldAcceptPaletteChange(
+        prevPalette, nextPalette, profile);
+}
 
 winrt::Windows::UI::Color WithAlpha(winrt::Windows::UI::Color color,
                                     double opacity) {
@@ -3338,7 +3594,8 @@ struct BottomCaptureBuffer {
     }
 };
 
-std::optional<std::array<winrt::Windows::UI::Color, 5>>
+std::optional<std::array<winrt::Windows::UI::Color,
+                         adaptive_taskbar_morph::kSpatialCaptureSampleCount>>
 CaptureBottomSamples(
     const RECT& sourceRect,
     int baseY) {
@@ -3363,13 +3620,16 @@ CaptureBottomSamples(
         BitBlt(captureBuffer.memoryDc, 0, 0, width, height, screenDc,
                sourceRect.left, captureTop, SRCCOPY | CAPTUREBLT);
 
-    std::array<winrt::Windows::UI::Color, 5> samples{};
+    std::array<winrt::Windows::UI::Color,
+               adaptive_taskbar_morph::kSpatialCaptureSampleCount>
+        samples{};
     if (captured) {
         auto pixels =
             static_cast<const uint32_t*>(captureBuffer.bits);
         for (size_t index = 0; index < samples.size(); index++) {
             int centerX =
-                width * (static_cast<int>(index) * 2 + 1) / 10;
+                width * (static_cast<int>(index) * 2 + 1) /
+                static_cast<int>(samples.size() * 2);
             int sourceX = std::clamp(
                 centerX - patchWidth / 2, 0, width - patchWidth);
             uint64_t red = 0;
@@ -3400,8 +3660,7 @@ CaptureBottomSamples(
 
     ReleaseDC(nullptr, screenDc);
     return captured
-               ? std::optional<std::array<winrt::Windows::UI::Color, 5>>(
-                     samples)
+               ? std::optional(samples)
                : std::nullopt;
 }
 
@@ -3444,15 +3703,41 @@ std::optional<AdaptiveColorTriplet> SampleAdaptiveColors(
         return std::nullopt;
     }
 
-    auto colors = BuildLiveAdaptiveTriplet(*samples);
-    auto blend = [&](winrt::Windows::UI::Color color) {
-        return InterpolateAdaptiveColor(
-            settings.maximizedTintColor, color, settings.adaptiveStrength);
+    std::array<adaptive_taskbar_morph::RgbColor,
+               adaptive_taskbar_morph::kSpatialCaptureSampleCount>
+        orderedSamples{};
+    std::transform(
+        samples->begin(), samples->end(), orderedSamples.begin(),
+        [](winrt::Windows::UI::Color color) {
+            return adaptive_taskbar_morph::RgbColor{
+                color.R, color.G, color.B};
+        });
+    auto sampleSet =
+        adaptive_taskbar_morph::PartitionSpatialSamples(orderedSamples);
+
+    auto palette = adaptive_taskbar_morph::BuildSpatialPalette(
+        sampleSet, settings.adaptiveProfile);
+    palette = adaptive_taskbar_morph::BlendSpatialPalette(
+        palette,
+        adaptive_taskbar_morph::RgbColor{
+            settings.maximizedTintColor.R,
+            settings.maximizedTintColor.G,
+            settings.maximizedTintColor.B,
+        },
+        settings.adaptiveStrength);
+
+    AdaptiveColorTriplet colors{};
+    colors.left = {0xFF, palette.left.r, palette.left.g, palette.left.b};
+    colors.center = {0xFF, palette.center.r, palette.center.g, palette.center.b};
+    colors.right = {0xFF, palette.right.r, palette.right.g, palette.right.b};
+    colors.base = colors.center;
+    colors.samples = {
+        (*samples)[0],
+        (*samples)[2],
+        (*samples)[4],
+        (*samples)[6],
+        (*samples)[8],
     };
-    colors.left = blend(colors.left);
-    colors.center = blend(colors.center);
-    colors.right = blend(colors.right);
-    colors.base = blend(colors.base);
     colors.sourceWindow = target.window;
     colors.anchorWindow = target.anchorWindow;
     return colors;
@@ -3759,7 +4044,8 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
 
         auto previous = GetLatestAdaptiveColors(target->monitor);
         if (previous &&
-            !ShouldApplyAdaptiveColors(*previous, *sampled)) {
+            !ShouldApplyAdaptiveColors(
+                *previous, *sampled, settings.adaptiveProfile)) {
             continue;
         }
 
