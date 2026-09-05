@@ -26,7 +26,8 @@ $scripts = @(
     'test-reproducible-build.ps1',
     'test-adaptive-property-restoration.ps1',
     'test-adaptive-capture-sources.ps1',
-    'verify-adaptive-foreground.ps1'
+    'verify-adaptive-foreground.ps1',
+    'verify-adaptive-conflicts.ps1'
 )
 
 $allErrors = [Collections.Generic.List[object]]::new()
