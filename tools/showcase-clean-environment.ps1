@@ -294,14 +294,16 @@ function New-ShowcaseCleanEnvironmentContext {
     )
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $backupRoot =
-        Join-Path $Workspace ".local\showcase-backups\$timestamp"
+    $backupParent = Join-Path $Workspace '.local\showcase-backups'
+    $backupRoot = Join-Path $backupParent $timestamp
+    $recoveryMarkerPath = Join-Path $backupParent 'recovery-context.json'
     $pinnedDirectory = Join-Path $env:APPDATA `
         'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
 
     return [pscustomobject]@{
         Workspace = $Workspace
         BackupRoot = $backupRoot
+        RecoveryMarkerPath = $recoveryMarkerPath
         PinnedDirectory = $pinnedDirectory
         PinnedBackupDirectory = Join-Path $backupRoot 'pinned'
         PinnedManifestPath = Join-Path $backupRoot 'pinned-manifest.json'
@@ -384,6 +386,172 @@ function Backup-ShowcaseCleanEnvironment {
     $Context.BackupComplete = $true
 }
 
+function Save-ShowcaseRecoveryContext {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Context
+    )
+
+    if (-not $Context.RecoveryMarkerPath) {
+        return
+    }
+
+    $parent = Split-Path -Parent $Context.RecoveryMarkerPath
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+
+    $marker = [pscustomobject]@{
+        Workspace = $Context.Workspace
+        BackupRoot = $Context.BackupRoot
+        PinnedDirectory = $Context.PinnedDirectory
+        PinnedBackupDirectory = $Context.PinnedBackupDirectory
+        PinnedManifestPath = $Context.PinnedManifestPath
+        TaskbandBackupPath = $Context.TaskbandBackupPath
+        TaskbandRestoredPath = $Context.TaskbandRestoredPath
+        TaskbandKey = $Context.TaskbandKey
+        TaskbandRegistryPath = $Context.TaskbandRegistryPath
+        AdvancedRegistryPath = $Context.AdvancedRegistryPath
+        ClockModRegistryPath = $Context.ClockModRegistryPath
+        FilterState = $Context.FilterState
+        ClockState = $Context.ClockState
+        OriginalPinnedManifest = $Context.OriginalPinnedManifest
+        BackupComplete = [bool]$Context.BackupComplete
+        PinsChanged = $true
+        DesktopCreated = $false
+        ClockChanged = [bool]$Context.ClockChanged
+        FilterChanged = [bool]$Context.FilterChanged
+        CreatedWindowHandles = @()
+        HiddenTaskbarHandles = @()
+        HiddenTaskbarStyles = @()
+        RecoveryMarkerPath = $Context.RecoveryMarkerPath
+    }
+
+    $marker | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath $Context.RecoveryMarkerPath -Encoding UTF8
+}
+
+function Remove-ShowcaseRecoveryMarker {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Context
+    )
+
+    if ($Context.RecoveryMarkerPath -and
+        (Test-Path -LiteralPath $Context.RecoveryMarkerPath -PathType Leaf)) {
+        Remove-Item -LiteralPath $Context.RecoveryMarkerPath -Force `
+            -ErrorAction SilentlyContinue
+    }
+}
+
+function Test-ShowcaseRecoveryPending {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Context
+    )
+
+    if (-not $Context.RecoveryMarkerPath) {
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $Context.RecoveryMarkerPath -PathType Leaf)) {
+        return $false
+    }
+    return (Get-Item -LiteralPath $Context.RecoveryMarkerPath).Length -gt 0
+}
+
+function Invoke-ShowcasePendingRecovery {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Context
+    )
+
+    if (-not (Test-ShowcaseRecoveryPending -Context $Context)) {
+        return $null
+    }
+
+    $recoveryJson = Get-Content -LiteralPath $Context.RecoveryMarkerPath -Raw |
+        ConvertFrom-Json
+    if (-not $recoveryJson) {
+        throw "Could not parse recovery marker: $($Context.RecoveryMarkerPath)"
+    }
+
+    $expectedPinned = (
+        Join-Path $env:APPDATA `
+            'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    )
+    $resolvedPinned =
+        (Resolve-Path -LiteralPath $recoveryJson.PinnedDirectory -ErrorAction SilentlyContinue).Path
+    if (-not $resolvedPinned -or $resolvedPinned -ne $expectedPinned) {
+        throw "Refusing recovery with unexpected pinned directory: " +
+            $recoveryJson.PinnedDirectory
+    }
+
+    $expectedTaskband =
+        'Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows' +
+        '\CurrentVersion\Explorer\Taskband'
+    if ($recoveryJson.TaskbandRegistryPath -ne $expectedTaskband) {
+        throw "Refusing recovery with unexpected Taskband path: " +
+            $recoveryJson.TaskbandRegistryPath
+    }
+
+    $expectedBackupParent =
+        [IO.Path]::GetFullPath((Join-Path $Context.Workspace '.local\showcase-backups')).
+            TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    $resolvedBackupRoot =
+        [IO.Path]::GetFullPath($recoveryJson.BackupRoot).
+            TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+    $parentPrefix = $expectedBackupParent + [IO.Path]::DirectorySeparatorChar
+    if (-not $resolvedBackupRoot.StartsWith(
+            $parentPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing recovery from backup path outside workspace: " +
+            $recoveryJson.BackupRoot
+    }
+
+    if (-not (Test-Path -LiteralPath $recoveryJson.TaskbandBackupPath -PathType Leaf)) {
+        throw "Recovery Taskband backup is missing: " +
+            $recoveryJson.TaskbandBackupPath
+    }
+    if ((Get-Item -LiteralPath $recoveryJson.TaskbandBackupPath).Length -eq 0) {
+        throw "Recovery Taskband backup is empty: " +
+            $recoveryJson.TaskbandBackupPath
+    }
+    if (-not (Test-Path -LiteralPath $recoveryJson.PinnedBackupDirectory -PathType Container)) {
+        throw "Recovery pinned backup directory is missing: " +
+            $recoveryJson.PinnedBackupDirectory
+    }
+
+    $recoveryContext = [pscustomobject]@{
+        Workspace = $Context.Workspace
+        BackupRoot = $recoveryJson.BackupRoot
+        PinnedDirectory = $recoveryJson.PinnedDirectory
+        PinnedBackupDirectory = $recoveryJson.PinnedBackupDirectory
+        PinnedManifestPath = $recoveryJson.PinnedManifestPath
+        TaskbandBackupPath = $recoveryJson.TaskbandBackupPath
+        TaskbandRestoredPath = $recoveryJson.TaskbandRestoredPath
+        TaskbandKey = $recoveryJson.TaskbandKey
+        TaskbandRegistryPath = $recoveryJson.TaskbandRegistryPath
+        AdvancedRegistryPath = $recoveryJson.AdvancedRegistryPath
+        ClockModRegistryPath = $recoveryJson.ClockModRegistryPath
+        FilterState = $recoveryJson.FilterState
+        ClockState = $recoveryJson.ClockState
+        OriginalPinnedManifest = $recoveryJson.OriginalPinnedManifest
+        BackupComplete = $true
+        PinsChanged = $true
+        DesktopCreated = $false
+        ClockChanged = $false
+        FilterChanged = $false
+        CreatedWindowHandles = @()
+        HiddenTaskbarHandles = @()
+        HiddenTaskbarStyles = @()
+        RecoveryMarkerPath = $Context.RecoveryMarkerPath
+    }
+
+    Restore-ShowcaseCleanEnvironment -Context $recoveryContext
+    $proof = Test-ShowcaseCleanEnvironmentRestored -Context $recoveryContext
+    Remove-ShowcaseRecoveryMarker -Context $Context
+    return $proof
+}
+
 function Invoke-ShowcaseTaskbarUnpin {
     param(
         [Parameter(Mandatory)]
@@ -416,7 +584,14 @@ function Invoke-ShowcaseTaskbarUnpin {
             if (-not $item) {
                 throw "Could not resolve pinned shortcut: $shortcutName"
             }
-            $item.InvokeVerb('taskbarunpin')
+            try {
+                $item.InvokeVerb('taskbarunpin')
+            }
+            catch {
+                # Current Windows 11 builds can expose the unpin verb while
+                # returning ERROR_NOT_FOUND when it is invoked. The verified
+                # file/Taskband backup below allows a deterministic fallback.
+            }
         }
     }
     finally {
@@ -440,7 +615,92 @@ function Invoke-ShowcaseTaskbarUnpin {
         }
         Start-Sleep -Milliseconds 100
     }
-    throw 'Private taskbar pins did not disappear'
+    Stop-ShowcaseExplorer
+    Remove-ShowcasePinnedShortcutFiles `
+        -Context $Context `
+        -ShortcutNames $ShortcutNames
+    Reset-ShowcaseTaskbandRegistry -Context $Context
+    Start-ShowcaseExplorer
+
+    $remaining = @(
+        $ShortcutNames |
+            Where-Object {
+                Test-Path -LiteralPath (
+                    Join-Path $Context.PinnedDirectory $_
+                )
+            }
+    )
+    if ($remaining.Count -gt 0) {
+        throw (
+            'Private taskbar pins did not disappear after fallback: ' +
+            ($remaining -join ', ')
+        )
+    }
+}
+
+function Remove-ShowcasePinnedShortcutFiles {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Context,
+
+        [Parameter(Mandatory)]
+        [string[]]$ShortcutNames
+    )
+
+    $pinnedRoot = [IO.Path]::GetFullPath($Context.PinnedDirectory).
+        TrimEnd([IO.Path]::DirectorySeparatorChar)
+    foreach ($shortcutName in $ShortcutNames) {
+        if ([IO.Path]::GetFileName($shortcutName) -ne $shortcutName) {
+            throw "Refusing to remove non-leaf shortcut: $shortcutName"
+        }
+
+        $path = [IO.Path]::GetFullPath(
+            (Join-Path $pinnedRoot $shortcutName))
+        if ([IO.Path]::GetDirectoryName($path) -ne $pinnedRoot) {
+            throw "Refusing to remove shortcut outside pinned directory: $path"
+        }
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            Remove-Item -LiteralPath $path -Force
+        }
+    }
+}
+
+function Clear-ShowcasePinnedDirectory {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Context
+    )
+
+    foreach ($entry in @(
+            Get-ChildItem -LiteralPath $Context.PinnedDirectory -Force
+        )) {
+        if ($entry.PSIsContainer) {
+            throw "Refusing to remove unexpected pinned subdirectory: " +
+                $entry.FullName
+        }
+        Remove-Item -LiteralPath $entry.FullName -Force
+    }
+}
+
+function Reset-ShowcaseTaskbandRegistry {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Context
+    )
+
+    $expectedPath =
+        'Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows' +
+        '\CurrentVersion\Explorer\Taskband'
+    if ($Context.TaskbandRegistryPath -ne $expectedPath) {
+        throw "Refusing to reset unexpected Taskband path: " +
+            $Context.TaskbandRegistryPath
+    }
+
+    if (Test-Path -LiteralPath $Context.TaskbandRegistryPath) {
+        Remove-Item -LiteralPath $Context.TaskbandRegistryPath `
+            -Recurse -Force
+    }
+    New-Item -Path $Context.TaskbandRegistryPath -Force | Out-Null
 }
 
 function Start-ShowcaseNeutralWindows {
@@ -587,7 +847,12 @@ function Enter-ShowcaseCleanEnvironment {
         [string]$FaultStage = 'None'
     )
 
+    if (Test-ShowcaseRecoveryPending -Context $Context) {
+        Invoke-ShowcasePendingRecovery -Context $Context
+    }
+
     Backup-ShowcaseCleanEnvironment -Context $Context
+    Save-ShowcaseRecoveryContext -Context $Context
     if ($FaultStage -eq 'AfterBackup') {
         throw 'Injected showcase fault after backup'
     }
@@ -646,10 +911,13 @@ function Stop-ShowcaseCreatedWindows {
     }
 }
 
-function Restart-ShowcaseExplorer {
+function Stop-ShowcaseExplorer {
     Get-Process -Name explorer -ErrorAction SilentlyContinue |
         Stop-Process -Force
     Start-Sleep -Milliseconds 1200
+}
+
+function Start-ShowcaseExplorer {
     if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
         Start-Process (Join-Path $env:windir 'explorer.exe')
     }
@@ -661,6 +929,11 @@ function Restart-ShowcaseExplorer {
         Start-Sleep -Milliseconds 100
     }
     throw 'Explorer did not restart after Taskband restore'
+}
+
+function Restart-ShowcaseExplorer {
+    Stop-ShowcaseExplorer
+    Start-ShowcaseExplorer
 }
 
 function Restore-ShowcaseCleanEnvironment {
@@ -702,14 +975,17 @@ function Restore-ShowcaseCleanEnvironment {
     }
 
     if ($Context.PinsChanged) {
-        Get-ChildItem -LiteralPath $Context.PinnedDirectory -Force |
-            Remove-Item -Recurse -Force
+        Stop-ShowcaseExplorer
+        Clear-ShowcasePinnedDirectory -Context $Context
         Get-ChildItem -LiteralPath $Context.PinnedBackupDirectory -Force |
             Copy-Item -Destination $Context.PinnedDirectory `
                 -Recurse -Force
+        Reset-ShowcaseTaskbandRegistry -Context $Context
         Invoke-ShowcaseRegImport -Source $Context.TaskbandBackupPath
-        Restart-ShowcaseExplorer
+        Start-ShowcaseExplorer
     }
+
+    Remove-ShowcaseRecoveryMarker -Context $Context
 }
 
 function Test-ShowcaseCleanEnvironmentRestored {

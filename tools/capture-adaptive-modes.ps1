@@ -228,19 +228,24 @@ $timer.Add_Tick({
             1 {
                 $script:captures.Add(
                     (Save-TaskbarCapture 'capsules'))
-                Set-AllScenes 'fullBar'
+                Set-AllScenes 'adaptiveColorOnly'
             }
             2 {
+                $script:captures.Add(
+                    (Save-TaskbarCapture 'adaptive-color-only'))
+                Set-AllScenes 'fullBar'
+            }
+            3 {
                 $script:captures.Add(
                     (Save-TaskbarCapture 'full-bar'))
                 Set-AllScenes 'windowsDefault'
             }
-            3 {
+            4 {
                 $script:captures.Add(
                     (Save-TaskbarCapture 'windows-default'))
                 Set-AllScenes 'transparent'
             }
-            4 {
+            5 {
                 $script:captures.Add(
                     (Save-TaskbarCapture 'transparent'))
                 $script:window.Close()
@@ -310,7 +315,7 @@ $newLogLines =
     } else {
         @()
     }
-foreach ($expectedMode in 0..3) {
+foreach ($expectedMode in 0..4) {
     $expected = "mode=$expectedMode"
     if (-not ($newLogLines -match [regex]::Escape($expected))) {
         throw "Runtime trace is missing expected visual mode: $expected"

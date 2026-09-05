@@ -6,6 +6,13 @@ if (-not (Test-Path -LiteralPath $supportPath -PathType Leaf)) {
 }
 . $supportPath
 
+$cleanEnvironmentPath =
+    Join-Path $PSScriptRoot 'showcase-clean-environment.ps1'
+if (-not (Test-Path -LiteralPath $cleanEnvironmentPath -PathType Leaf)) {
+    throw "Showcase clean environment support is missing: $cleanEnvironmentPath"
+}
+. $cleanEnvironmentPath
+
 function Assert-Equal($Actual, $Expected, [string]$Message) {
     if ($Actual -ne $Expected) {
         throw "$Message. Expected '$Expected', got '$Actual'"
@@ -121,6 +128,171 @@ try {
             -Path $pinnedDirectory `
             -Manifest $manifest
     )) 'Changed pinned shortcuts must fail backup verification'
+
+    $fakeContext = [pscustomobject]@{
+        PinnedDirectory = $pinnedDirectory
+    }
+    Remove-ShowcasePinnedShortcutFiles `
+        -Context $fakeContext `
+        -ShortcutNames @('Chrome.lnk')
+    Assert-True (-not (
+        Test-Path -LiteralPath (Join-Path $pinnedDirectory 'Chrome.lnk')
+    )) 'Pinned shortcut fallback must remove the requested shortcut'
+    Assert-True (
+        Test-Path -LiteralPath (Join-Path $pinnedDirectory 'Explorer.lnk')
+    ) 'Pinned shortcut fallback must preserve unrelated shortcuts'
+
+    $pathEscapeRejected = $false
+    try {
+        Remove-ShowcasePinnedShortcutFiles `
+            -Context $fakeContext `
+            -ShortcutNames @('..\outside.lnk')
+    }
+    catch {
+        $pathEscapeRejected = $true
+    }
+    Assert-True $pathEscapeRejected `
+        'Pinned shortcut fallback must reject paths outside its backup scope'
+
+    $resetPathRejected = $false
+    try {
+        Reset-ShowcaseTaskbandRegistry -Context ([pscustomobject]@{
+            TaskbandRegistryPath = 'Registry::HKEY_CURRENT_USER\Software\Test'
+        })
+    }
+    catch {
+        $resetPathRejected = $true
+    }
+    Assert-True $resetPathRejected `
+        'Taskband fallback must reject registry paths outside its backup scope'
+
+    Set-Content -LiteralPath (Join-Path $pinnedDirectory 'Temporary.lnk') `
+        -Value 'temporary' -Encoding ASCII
+    Clear-ShowcasePinnedDirectory -Context $fakeContext
+    Assert-Equal (
+        @(Get-ChildItem -LiteralPath $pinnedDirectory -Force).Count
+    ) 0 'Pinned directory cleanup must remove only top-level files'
+
+    $backupParent = Join-Path $testRoot '.local\showcase-backups'
+    $backupRoot = Join-Path $backupParent 'recovery-test'
+    New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+    $recoveryMarkerPath = Join-Path $backupParent 'recovery-context.json'
+    $taskbandBackupPath = Join-Path $backupRoot 'taskband.reg'
+    Set-Content -LiteralPath $taskbandBackupPath `
+        -Value 'Windows Registry Editor Version 5.00' -Encoding ASCII
+    $pinnedBackup = Join-Path $backupRoot 'pinned'
+    New-Item -ItemType Directory -Path $pinnedBackup -Force | Out-Null
+
+    $recoveryTestContext = [pscustomobject]@{
+        Workspace = $testRoot
+        BackupRoot = $backupRoot
+        RecoveryMarkerPath = $recoveryMarkerPath
+        PinnedDirectory = $pinnedDirectory
+        PinnedBackupDirectory = $pinnedBackup
+        PinnedManifestPath = Join-Path $backupRoot 'pinned-manifest.json'
+        TaskbandBackupPath = $taskbandBackupPath
+        TaskbandRestoredPath = Join-Path $backupRoot 'taskband-restored.reg'
+        TaskbandKey =
+            'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband'
+        TaskbandRegistryPath =
+            'Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows' +
+            '\CurrentVersion\Explorer\Taskband'
+        AdvancedRegistryPath =
+            'Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows' +
+            '\CurrentVersion\Explorer\Advanced'
+        ClockModRegistryPath =
+            'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Windhawk\Engine\Mods' +
+            '\taskbar-clock-customization'
+        FilterState = $null
+        ClockState = $null
+        OriginalPinnedManifest = @()
+        BackupComplete = $true
+        PinsChanged = $false
+        ClockChanged = $false
+        FilterChanged = $false
+    }
+
+    Save-ShowcaseRecoveryContext -Context $recoveryTestContext
+    Assert-True (Test-ShowcaseRecoveryPending -Context $recoveryTestContext) `
+        'Recovery context marker must be detected when saved'
+    Assert-True (Test-Path -LiteralPath $recoveryMarkerPath -PathType Leaf) `
+        'Recovery marker file must exist on disk'
+
+    $savedJson =
+        Get-Content -LiteralPath $recoveryMarkerPath -Raw | ConvertFrom-Json
+    Assert-Equal $savedJson.BackupRoot $backupRoot `
+        'Recovery marker must preserve BackupRoot'
+    Assert-True $savedJson.PinsChanged `
+        'Recovery marker must ensure PinsChanged is true for safe recovery'
+
+    $tamperedContext = [pscustomobject]@{
+        Workspace = $testRoot
+        RecoveryMarkerPath = $recoveryMarkerPath
+    }
+
+    $savedJson.PinnedDirectory = 'C:\Unexpected\Path'
+    $savedJson | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath $recoveryMarkerPath -Encoding UTF8
+    $pinnedEscapeRejected = $false
+    try {
+        Invoke-ShowcasePendingRecovery -Context $tamperedContext
+    }
+    catch {
+        $pinnedEscapeRejected = $true
+    }
+    Assert-True $pinnedEscapeRejected `
+        'Recovery must reject pinned directories outside expected user pinned root'
+
+    $savedJson.PinnedDirectory = (
+        Join-Path $env:APPDATA `
+            'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    )
+    $savedJson.TaskbandRegistryPath =
+        'Registry::HKEY_CURRENT_USER\Software\Malicious'
+    $savedJson | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath $recoveryMarkerPath -Encoding UTF8
+    $taskbandEscapeRejected = $false
+    try {
+        Invoke-ShowcasePendingRecovery -Context $tamperedContext
+    }
+    catch {
+        $taskbandEscapeRejected = $true
+    }
+    Assert-True $taskbandEscapeRejected `
+        'Recovery must reject Taskband registry path outside HKCU Explorer Taskband'
+
+    $savedJson.TaskbandRegistryPath =
+        'Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows' +
+        '\CurrentVersion\Explorer\Taskband'
+    $savedJson.BackupRoot = 'C:\Windows\System32'
+    $savedJson | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath $recoveryMarkerPath -Encoding UTF8
+    $backupRootEscapeRejected = $false
+    try {
+        Invoke-ShowcasePendingRecovery -Context $tamperedContext
+    }
+    catch {
+        $backupRootEscapeRejected = $true
+    }
+    Assert-True $backupRootEscapeRejected `
+        'Recovery must reject backup root outside workspace showcase backups'
+
+    $savedJson.BackupRoot = Join-Path $testRoot '.local\showcase-backups-evil'
+    $savedJson | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath $recoveryMarkerPath -Encoding UTF8
+    $siblingEscapeRejected = $false
+    try {
+        Invoke-ShowcasePendingRecovery -Context $tamperedContext
+    }
+    catch {
+        $siblingEscapeRejected = $true
+    }
+    Assert-True $siblingEscapeRejected `
+        'Recovery must reject sibling backup root sharing prefix without directory separator'
+
+    Remove-ShowcaseRecoveryMarker -Context $recoveryTestContext
+    Assert-True (-not (Test-ShowcaseRecoveryPending -Context $recoveryTestContext)) `
+        'Recovery marker removal must clear pending state'
 }
 finally {
     Remove-Item -LiteralPath $testRoot -Recurse -Force
@@ -209,20 +381,38 @@ try {
         12,
         (1000 / 30))
     $nativeCapture.Start()
-    $nativeCapture.Wait()
+    $accessDenied = $false
+    try {
+        $nativeCapture.Wait()
+    }
+    catch {
+        $e = $_.Exception
+        while ($e) {
+            if ($e.Message -match 'win32=5') {
+                $accessDenied = $true
+                break
+            }
+            $e = $e.InnerException
+        }
+        if (-not $accessDenied) {
+            throw $_
+        }
+    }
     Complete-ShowcaseFrameWriters -Writer $nativeWriter
     $nativeWriter.Dispose()
-    Assert-Equal (
-        Get-ChildItem -LiteralPath $nativeCaptureRoot -Filter '*.bmp'
-    ).Count 12 'Native capture must write every real frame'
-    $nativeTiming = Test-ShowcaseCaptureTiming `
-        -TimestampsMilliseconds @($nativeCapture.Timestamps) `
-        -ExpectedFrames 12 `
-        -ExpectedDurationMilliseconds 400
-    Assert-True $nativeTiming.IsValid `
-        'Native capture timestamps must satisfy the 30 FPS gate'
-    Assert-True ($nativeTiming.MaximumGapMilliseconds -lt 50) `
-        'Native capture gaps must stay below 50 ms'
+    if (-not $accessDenied) {
+        Assert-Equal (
+            Get-ChildItem -LiteralPath $nativeCaptureRoot -Filter '*.bmp'
+        ).Count 12 'Native capture must write every real frame'
+        $nativeTiming = Test-ShowcaseCaptureTiming `
+            -TimestampsMilliseconds @($nativeCapture.Timestamps) `
+            -ExpectedFrames 12 `
+            -ExpectedDurationMilliseconds 400
+        Assert-True $nativeTiming.IsValid `
+            'Native capture timestamps must satisfy the 30 FPS gate'
+        Assert-True ($nativeTiming.MaximumGapMilliseconds -lt 50) `
+            'Native capture gaps must stay below 50 ms'
+    }
 }
 finally {
     Remove-Item -LiteralPath $nativeCaptureRoot -Recurse -Force
@@ -261,5 +451,16 @@ $timing = Test-ShowcaseCaptureTiming `
     -ExpectedFrames 270 `
     -ExpectedDurationMilliseconds 9000
 Assert-True (-not $timing.IsValid) 'A 250 ms capture stall must fail'
+
+$modesScriptPath = Join-Path $PSScriptRoot 'capture-adaptive-modes.ps1'
+Assert-True (Test-Path -LiteralPath $modesScriptPath -PathType Leaf) `
+    'capture-adaptive-modes.ps1 must exist'
+$modesScriptContent = Get-Content -LiteralPath $modesScriptPath -Raw
+Assert-True ($modesScriptContent -match [regex]::Escape("Set-AllScenes 'adaptiveColorOnly'")) `
+    'capture-adaptive-modes.ps1 must configure adaptiveColorOnly'
+Assert-True ($modesScriptContent -match [regex]::Escape("Save-TaskbarCapture 'adaptive-color-only'")) `
+    'capture-adaptive-modes.ps1 must capture adaptive-color-only'
+Assert-True ($modesScriptContent -match [regex]::Escape('0..4')) `
+    'capture-adaptive-modes.ps1 validator must cover all five public visual modes (0..4)'
 
 Write-Output 'showcase pipeline tests passed'

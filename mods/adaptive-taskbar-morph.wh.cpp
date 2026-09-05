@@ -299,8 +299,16 @@ Windows или прозрачный фон.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
+
+#ifndef _WINDOWS_
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace adaptive_taskbar_morph {
 
@@ -1198,6 +1206,339 @@ inline SpatialPalette BlendSpatialPalette(
         .right = ConstrainPaletteColor(
             InterpolateColor(tint, palette.right, amount)),
     };
+}
+
+inline constexpr int kCaptureSafetyGap = 4;
+inline constexpr int kMaximizedPrimaryCaptureHeight = 72;
+
+enum class TaskbarEdge {
+    Bottom,
+    Top,
+    Left,
+    Right,
+};
+
+inline constexpr uint64_t CalculateCapturePixelWeight(
+    int pixelX,
+    int pixelY,
+    int bufferWidth,
+    int bufferHeight,
+    TaskbarEdge edge) {
+    switch (edge) {
+        case TaskbarEdge::Bottom:
+            return (pixelY * 2 >= bufferHeight) ? 3 : 2;
+        case TaskbarEdge::Top:
+            return (pixelY * 2 < bufferHeight) ? 3 : 2;
+        case TaskbarEdge::Left:
+            return (pixelX * 2 < bufferWidth) ? 3 : 2;
+        case TaskbarEdge::Right:
+            return (pixelX * 2 >= bufferWidth) ? 3 : 2;
+    }
+    return 2;
+}
+
+struct CaptureRegions {
+    RECT primary{};
+    std::optional<RECT> fallback{std::nullopt};
+};
+
+struct AdaptiveSampleRequest {
+    HMONITOR monitor{nullptr};
+    Scene scene{Scene::Desktop};
+    VisualMode mode{VisualMode::FullBar};
+    TaskbarEdge edge{TaskbarEdge::Bottom};
+    RECT primaryRect{};
+    std::optional<RECT> fallbackRect{std::nullopt};
+    uint64_t generation{0};
+    bool requiresForegroundValidation{false};
+    HWND window{nullptr};
+    HWND anchorWindow{nullptr};
+    unsigned reason{0};
+};
+
+struct SampleTargetIdentity {
+    HWND window{nullptr};
+    HWND anchorWindow{nullptr};
+    bool requiresForegroundValidation{false};
+};
+
+inline constexpr SampleTargetIdentity ResolveSampleTargetIdentity(
+    Scene scene,
+    HMONITOR monitor,
+    HWND foregroundWindow,
+    HMONITOR foregroundMonitor,
+    HWND trackedTargetWindow,
+    HWND trackedAnchorWindow) {
+    if (scene == Scene::Desktop) {
+        return SampleTargetIdentity{
+            .window = nullptr,
+            .anchorWindow = nullptr,
+            .requiresForegroundValidation = false,
+        };
+    }
+
+    HWND targetWindow = trackedTargetWindow;
+    HWND anchorWindow = trackedAnchorWindow;
+
+    bool isForegroundOnMonitor =
+        (foregroundWindow != nullptr) &&
+        (foregroundMonitor == monitor);
+
+    if (isForegroundOnMonitor) {
+        if (!targetWindow || targetWindow == foregroundWindow) {
+            targetWindow = foregroundWindow;
+        }
+        if (!anchorWindow) {
+            anchorWindow = foregroundWindow;
+        }
+    } else {
+        if (!targetWindow && anchorWindow) {
+            targetWindow = anchorWindow;
+        }
+    }
+
+    bool requiresForegroundValidation =
+        (scene == Scene::Maximized) &&
+        isForegroundOnMonitor &&
+        (targetWindow != nullptr) &&
+        (targetWindow == foregroundWindow);
+
+    return SampleTargetIdentity{
+        .window = targetWindow,
+        .anchorWindow = anchorWindow,
+        .requiresForegroundValidation = requiresForegroundValidation,
+    };
+}
+
+inline CaptureRegions CalculateCaptureRegions(
+    const RECT& monitorRect,
+    const RECT& taskbarRect,
+    TaskbarEdge edge,
+    Scene scene,
+    bool autoHide) {
+    RECT available = monitorRect;
+
+    switch (edge) {
+        case TaskbarEdge::Bottom: {
+            int bound = autoHide
+                ? (monitorRect.bottom - kCaptureSafetyGap)
+                : (taskbarRect.top - kCaptureSafetyGap);
+            available.bottom = std::max<int>(monitorRect.top, bound);
+            break;
+        }
+        case TaskbarEdge::Top: {
+            int bound = autoHide
+                ? (monitorRect.top + kCaptureSafetyGap)
+                : (taskbarRect.bottom + kCaptureSafetyGap);
+            available.top = std::min<int>(monitorRect.bottom, bound);
+            break;
+        }
+        case TaskbarEdge::Left: {
+            int bound = autoHide
+                ? (monitorRect.left + kCaptureSafetyGap)
+                : (taskbarRect.right + kCaptureSafetyGap);
+            available.left = std::min<int>(monitorRect.right, bound);
+            break;
+        }
+        case TaskbarEdge::Right: {
+            int bound = autoHide
+                ? (monitorRect.right - kCaptureSafetyGap)
+                : (taskbarRect.left - kCaptureSafetyGap);
+            available.right = std::max<int>(monitorRect.left, bound);
+            break;
+        }
+    }
+
+    if (scene == Scene::Desktop || scene == Scene::Windowed) {
+        return CaptureRegions{
+            .primary = available,
+            .fallback = std::nullopt,
+        };
+    }
+
+    // Scene::Maximized
+    RECT primary = available;
+    switch (edge) {
+        case TaskbarEdge::Bottom: {
+            int height = std::min<int>(
+                available.bottom - available.top,
+                kMaximizedPrimaryCaptureHeight);
+            primary.top = available.bottom - height;
+            primary.bottom = available.bottom;
+            break;
+        }
+        case TaskbarEdge::Top: {
+            int height = std::min<int>(
+                available.bottom - available.top,
+                kMaximizedPrimaryCaptureHeight);
+            primary.top = available.top;
+            primary.bottom = available.top + height;
+            break;
+        }
+        case TaskbarEdge::Left: {
+            int width = std::min<int>(
+                available.right - available.left,
+                kMaximizedPrimaryCaptureHeight);
+            primary.left = available.left;
+            primary.right = available.left + width;
+            break;
+        }
+        case TaskbarEdge::Right: {
+            int width = std::min<int>(
+                available.right - available.left,
+                kMaximizedPrimaryCaptureHeight);
+            primary.left = available.right - width;
+            primary.right = available.right;
+            break;
+        }
+    }
+
+    return CaptureRegions{
+        .primary = primary,
+        .fallback = available,
+    };
+}
+
+inline constexpr uint64_t kStableBlackProbeSuppressionIntervalMs = 5000;
+
+struct FallbackProbeState {
+    uint64_t lastGeneration{0};
+    Scene lastScene{Scene::Desktop};
+    HWND lastWindow{nullptr};
+    uint64_t suppressedUntilTick{0};
+    bool isSuppressed{false};
+
+    void Invalidate() {
+        isSuppressed = false;
+        suppressedUntilTick = 0;
+    }
+};
+
+struct FallbackProbeDecision {
+    bool shouldProbe{false};
+    bool isSuppressed{false};
+};
+
+inline constexpr bool IsAllBlack(std::span<const RgbColor> samples) {
+    for (const auto& sample : samples) {
+        if (sample.r != 0 || sample.g != 0 || sample.b != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <size_t N>
+inline constexpr bool IsAllBlack(const std::array<RgbColor, N>& samples) {
+    return IsAllBlack(std::span<const RgbColor>(samples));
+}
+
+inline constexpr bool IsAllBlack(
+    const std::array<RgbColor, kSpatialCaptureSampleCount>& samples) {
+    return IsAllBlack(std::span<const RgbColor>(samples));
+}
+
+inline FallbackProbeDecision EvaluateFallbackProbe(
+    FallbackProbeState& state,
+    const AdaptiveSampleRequest& request,
+    bool primaryNeedsFallback,
+    uint64_t currentTick) {
+    bool identityChanged =
+        (request.generation != state.lastGeneration) ||
+        (request.scene != state.lastScene) ||
+        (request.window != state.lastWindow);
+
+    if (identityChanged) {
+        state.Invalidate();
+        state.lastGeneration = request.generation;
+        state.lastScene = request.scene;
+        state.lastWindow = request.window;
+    }
+
+    if (!request.fallbackRect.has_value() || !primaryNeedsFallback) {
+        if (!primaryNeedsFallback && state.isSuppressed) {
+            state.Invalidate();
+        }
+        return FallbackProbeDecision{
+            .shouldProbe = false,
+            .isSuppressed = state.isSuppressed,
+        };
+    }
+
+    if (state.isSuppressed) {
+        if (currentTick >= state.suppressedUntilTick) {
+            state.Invalidate();
+            return FallbackProbeDecision{
+                .shouldProbe = true,
+                .isSuppressed = false,
+            };
+        }
+        return FallbackProbeDecision{
+            .shouldProbe = false,
+            .isSuppressed = true,
+        };
+    }
+
+    return FallbackProbeDecision{
+        .shouldProbe = true,
+        .isSuppressed = false,
+    };
+}
+
+inline bool ShouldProbeFallback(
+    FallbackProbeState& state,
+    const AdaptiveSampleRequest& request,
+    bool primaryNeedsFallback,
+    uint64_t currentTick) {
+    return EvaluateFallbackProbe(state, request, primaryNeedsFallback, currentTick)
+        .shouldProbe;
+}
+
+inline void RecordProbeResult(
+    FallbackProbeState& state,
+    const AdaptiveSampleRequest& request,
+    bool isPrimaryBlack,
+    bool isFallbackBlack,
+    uint64_t currentTick,
+    uint64_t suppressionIntervalTicks = kStableBlackProbeSuppressionIntervalMs) {
+    state.lastGeneration = request.generation;
+    state.lastScene = request.scene;
+    state.lastWindow = request.window;
+
+    if (isPrimaryBlack && isFallbackBlack) {
+        state.isSuppressed = true;
+        state.suppressedUntilTick = currentTick + suppressionIntervalTicks;
+    } else {
+        state.isSuppressed = false;
+        state.suppressedUntilTick = 0;
+    }
+}
+
+template <typename SamplesT>
+inline SamplesT SelectAdaptiveSamples(
+    const SamplesT& primarySamples,
+    bool isPrimaryBlack,
+    const std::optional<SamplesT>& fallbackSamples,
+    bool isFallbackBlack) {
+    if (isPrimaryBlack && fallbackSamples.has_value() && !isFallbackBlack) {
+        return *fallbackSamples;
+    }
+    return primarySamples;
+}
+
+template <typename SamplesT>
+inline std::optional<SamplesT> SelectAdaptiveSamples(
+    const std::optional<SamplesT>& primarySamples,
+    bool isPrimaryBlack,
+    const std::optional<SamplesT>& fallbackSamples,
+    bool isFallbackBlack) {
+    if (isPrimaryBlack && fallbackSamples.has_value() && !isFallbackBlack) {
+        return fallbackSamples;
+    }
+    if (!primarySamples.has_value() && fallbackSamples.has_value()) {
+        return fallbackSamples;
+    }
+    return primarySamples;
 }
 
 }  // namespace adaptive_taskbar_morph
@@ -3139,25 +3480,55 @@ class MonitorState {
 
     std::optional<SampleTarget> GetSampleTarget(
         HWND foregroundWindow,
-        HMONITOR monitor) {
+        HMONITOR monitor,
+        adaptive_taskbar_morph::Scene scene = adaptive_taskbar_morph::Scene::Windowed) {
         std::lock_guard lock(m_mutex);
         auto it = m_perMonitor.find(monitor);
         if (it == m_perMonitor.end() || it->second.all.empty()) {
             return std::nullopt;
         }
 
+        const auto& candidateSet =
+            (scene == adaptive_taskbar_morph::Scene::Maximized &&
+             !it->second.maximized.empty())
+                ? it->second.maximized
+                : it->second.all;
+        if (candidateSet.empty()) {
+            return std::nullopt;
+        }
+
         HWND anchorWindow = nullptr;
-        for (HWND zOrderWindow = GetTopWindow(nullptr); zOrderWindow;
-             zOrderWindow = GetWindow(zOrderWindow, GW_HWNDNEXT)) {
-            if (it->second.all.contains(zOrderWindow)) {
-                anchorWindow = zOrderWindow;
-                break;
+        auto recentIt = m_recentWindow.find(monitor);
+        if (recentIt != m_recentWindow.end() &&
+            candidateSet.contains(recentIt->second) &&
+            IsWindow(recentIt->second)) {
+            anchorWindow = recentIt->second;
+        }
+
+        if (!anchorWindow) {
+            for (HWND zOrderWindow = GetTopWindow(nullptr); zOrderWindow;
+                 zOrderWindow = GetWindow(zOrderWindow, GW_HWNDNEXT)) {
+                if (candidateSet.contains(zOrderWindow)) {
+                    anchorWindow = zOrderWindow;
+                    break;
+                }
             }
         }
         if (!anchorWindow) {
-            anchorWindow = *it->second.all.begin();
+            anchorWindow = *candidateSet.begin();
         }
-        return SampleTarget{monitor, foregroundWindow, anchorWindow};
+        if (anchorWindow) {
+            m_recentWindow[monitor] = anchorWindow;
+        }
+
+        HWND targetWindow =
+            (foregroundWindow && candidateSet.contains(foregroundWindow))
+                ? foregroundWindow
+                : anchorWindow;
+        if (targetWindow == foregroundWindow) {
+            m_recentWindow[monitor] = foregroundWindow;
+        }
+        return SampleTarget{monitor, targetWindow, anchorWindow};
     }
 
     bool HasVisibleTrackedWindow() {
@@ -3537,7 +3908,7 @@ bool EnsureAllowedTaskbarTarget(
                                    caller, visual);
 }
 
-struct BottomCaptureBuffer {
+struct CompositionCaptureBuffer {
     HDC memoryDc = CreateCompatibleDC(nullptr);
     HBITMAP bitmap = nullptr;
     HGDIOBJ originalBitmap = nullptr;
@@ -3583,7 +3954,7 @@ struct BottomCaptureBuffer {
         return true;
     }
 
-    ~BottomCaptureBuffer() {
+    ~CompositionCaptureBuffer() {
         if (bitmap) {
             SelectObject(memoryDc, originalBitmap);
             DeleteObject(bitmap);
@@ -3596,14 +3967,12 @@ struct BottomCaptureBuffer {
 
 std::optional<std::array<winrt::Windows::UI::Color,
                          adaptive_taskbar_morph::kSpatialCaptureSampleCount>>
-CaptureBottomSamples(
+CaptureCompositionSamples(
     const RECT& sourceRect,
-    int baseY) {
-    constexpr int kCaptureHeight = 72;
+    adaptive_taskbar_morph::TaskbarEdge edge =
+        adaptive_taskbar_morph::TaskbarEdge::Bottom) {
     int width = sourceRect.right - sourceRect.left;
-    int captureTop =
-        std::max<int>(sourceRect.top, baseY - (kCaptureHeight - 1));
-    int height = baseY - captureTop + 1;
+    int height = sourceRect.bottom - sourceRect.top;
     if (width <= 0 || height <= 0) {
         return std::nullopt;
     }
@@ -3613,12 +3982,12 @@ CaptureBottomSamples(
     if (!screenDc) {
         return std::nullopt;
     }
-    thread_local BottomCaptureBuffer captureBuffer;
+    thread_local CompositionCaptureBuffer captureBuffer;
     bool bufferReady = captureBuffer.Ensure(width, height);
     bool captured =
         bufferReady &&
         BitBlt(captureBuffer.memoryDc, 0, 0, width, height, screenDc,
-               sourceRect.left, captureTop, SRCCOPY | CAPTUREBLT);
+               sourceRect.left, sourceRect.top, SRCCOPY | CAPTUREBLT);
 
     std::array<winrt::Windows::UI::Color,
                adaptive_taskbar_morph::kSpatialCaptureSampleCount>
@@ -3626,6 +3995,7 @@ CaptureBottomSamples(
     if (captured) {
         auto pixels =
             static_cast<const uint32_t*>(captureBuffer.bits);
+        int stepY = std::max(1, height / 72);
         for (size_t index = 0; index < samples.size(); index++) {
             int centerX =
                 width * (static_cast<int>(index) * 2 + 1) /
@@ -3636,11 +4006,11 @@ CaptureBottomSamples(
             uint64_t green = 0;
             uint64_t blue = 0;
             uint64_t totalWeight = 0;
-            for (int y = 0; y < height; y++) {
-                // Keep the entire nearby scene visible while giving the
-                // pixels closest to the taskbar a modest extra influence.
-                uint64_t pixelWeight = y * 2 >= height ? 3 : 2;
+            for (int y = 0; y < height; y += stepY) {
                 for (int x = 0; x < patchWidth; x++) {
+                    uint64_t pixelWeight =
+                        adaptive_taskbar_morph::CalculateCapturePixelWeight(
+                            sourceX + x, y, width, height, edge);
                     uint32_t pixel =
                         pixels[y * width + sourceX + x];
                     blue += (pixel & 0xFF) * pixelWeight;
@@ -3649,56 +4019,156 @@ CaptureBottomSamples(
                     totalWeight += pixelWeight;
                 }
             }
-            samples[index] = {
-                .A = 0xFF,
-                .R = static_cast<BYTE>(red / totalWeight),
-                .G = static_cast<BYTE>(green / totalWeight),
-                .B = static_cast<BYTE>(blue / totalWeight),
-            };
+            if (totalWeight > 0) {
+                samples[index] = {
+                    .A = 0xFF,
+                    .R = static_cast<BYTE>(red / totalWeight),
+                    .G = static_cast<BYTE>(green / totalWeight),
+                    .B = static_cast<BYTE>(blue / totalWeight),
+                };
+            }
         }
     }
 
     ReleaseDC(nullptr, screenDc);
-    return captured
-               ? std::optional(samples)
-               : std::nullopt;
+    return captured ? std::optional(samples) : std::nullopt;
 }
 
+adaptive_taskbar_morph::TaskbarEdge GetTaskbarEdge(
+    const RECT& monitorRect,
+    const RECT& taskbarRect) {
+    int monWidth = monitorRect.right - monitorRect.left;
+    int monHeight = monitorRect.bottom - monitorRect.top;
+    int tbWidth = taskbarRect.right - taskbarRect.left;
+    int tbHeight = taskbarRect.bottom - taskbarRect.top;
+
+    if (tbWidth >= tbHeight) {
+        if (taskbarRect.top <= monitorRect.top + (monHeight / 4)) {
+            return adaptive_taskbar_morph::TaskbarEdge::Top;
+        }
+        return adaptive_taskbar_morph::TaskbarEdge::Bottom;
+    } else {
+        if (taskbarRect.left <= monitorRect.left + (monWidth / 4)) {
+            return adaptive_taskbar_morph::TaskbarEdge::Left;
+        }
+        return adaptive_taskbar_morph::TaskbarEdge::Right;
+    }
+}
+
+bool IsTaskbarAutoHide(HWND taskbarWnd,
+                       const RECT& monitorRect,
+                       const RECT& taskbarRect) {
+    (void)monitorRect;
+    if (!taskbarWnd) {
+        return false;
+    }
+    int width = taskbarRect.right - taskbarRect.left;
+    int height = taskbarRect.bottom - taskbarRect.top;
+    if (width <= adaptive_taskbar_morph::kCaptureSafetyGap ||
+        height <= adaptive_taskbar_morph::kCaptureSafetyGap) {
+        return true;
+    }
+    if (!IsWindowVisible(taskbarWnd) || IsIconic(taskbarWnd)) {
+        return true;
+    }
+    return false;
+}
+
+bool IsAllBlack(const std::array<winrt::Windows::UI::Color,
+                                 adaptive_taskbar_morph::kSpatialCaptureSampleCount>& samples) {
+    for (const auto& sample : samples) {
+        if (sample.R != 0 || sample.G != 0 || sample.B != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::mutex g_fallbackProbeMutex;
+std::unordered_map<HMONITOR, adaptive_taskbar_morph::FallbackProbeState>
+    g_fallbackProbeStates;
+
 std::optional<AdaptiveColorTriplet> SampleAdaptiveColors(
-    const MonitorState::SampleTarget& target,
-    const Settings& settings) {
-    if (!target.monitor || !target.window || !target.anchorWindow ||
-        GetForegroundWindow() != target.window ||
-        !IsWindow(target.window) ||
-        !IsWindowCandidate(target.window, settings) ||
-        MonitorFromWindow(target.window, MONITOR_DEFAULTTONEAREST) !=
-            target.monitor ||
-        !IsWindow(target.anchorWindow) ||
-        !IsWindowCandidate(target.anchorWindow, settings)) {
-        return std::nullopt;
+    const adaptive_taskbar_morph::AdaptiveSampleRequest& request,
+    const Settings& settings,
+    adaptive_taskbar_morph::FallbackProbeState* probeStateOverride = nullptr,
+    uint64_t currentTickOverride = 0) {
+    if (request.requiresForegroundValidation && request.window) {
+        if (GetForegroundWindow() != request.window ||
+            !IsWindow(request.window) ||
+            !IsWindowCandidate(request.window, settings) ||
+            MonitorFromWindow(request.window, MONITOR_DEFAULTTONEAREST) !=
+                request.monitor) {
+            return std::nullopt;
+        }
+    } else if (request.window) {
+        if (!IsWindow(request.window) ||
+            !IsWindowCandidate(request.window, settings) ||
+            MonitorFromWindow(request.window, MONITOR_DEFAULTTONEAREST) !=
+                request.monitor) {
+            return std::nullopt;
+        }
     }
 
-    RECT sourceRect{};
-    RECT taskbarRect{};
-    MONITORINFO monitorInfo{};
-    monitorInfo.cbSize = sizeof(monitorInfo);
-    HWND taskbarWnd = GetTaskbarForMonitor(target.monitor);
-    if (!GetMonitorInfo(target.monitor, &monitorInfo) || !taskbarWnd ||
-        !GetWindowRect(taskbarWnd, &taskbarRect) ||
-        monitorInfo.rcMonitor.right <= monitorInfo.rcMonitor.left ||
-        monitorInfo.rcMonitor.bottom <= monitorInfo.rcMonitor.top) {
-        return std::nullopt;
-    }
-    sourceRect = monitorInfo.rcMonitor;
+    auto primarySamples =
+        CaptureCompositionSamples(request.primaryRect, request.edge);
+    bool isPrimaryBlack = !primarySamples.has_value() || IsAllBlack(*primarySamples);
 
-    int sampleY =
-        std::min(sourceRect.bottom, taskbarRect.top) - 4;
-    if (sampleY < sourceRect.top) {
-        return std::nullopt;
+    std::optional<std::array<winrt::Windows::UI::Color,
+                             adaptive_taskbar_morph::kSpatialCaptureSampleCount>>
+        samples = primarySamples;
+
+    adaptive_taskbar_morph::FallbackProbeState probeCopy;
+    bool usingOverride = (probeStateOverride != nullptr);
+    if (usingOverride) {
+        probeCopy = *probeStateOverride;
+    } else {
+        std::lock_guard lock(g_fallbackProbeMutex);
+        probeCopy = g_fallbackProbeStates[request.monitor];
     }
 
-    auto samples =
-        CaptureBottomSamples(sourceRect, sampleY);
+    uint64_t nowTicks = currentTickOverride ? currentTickOverride : GetTickCount64();
+    bool shouldProbe = adaptive_taskbar_morph::ShouldProbeFallback(
+        probeCopy, request, isPrimaryBlack, nowTicks);
+
+    if (shouldProbe && request.fallbackRect.has_value()) {
+        auto fallbackSamples =
+            CaptureCompositionSamples(*request.fallbackRect, request.edge);
+        bool isFallbackBlack =
+            !fallbackSamples.has_value() || IsAllBlack(*fallbackSamples);
+
+        if (!usingOverride && settings.debugLogging) {
+            RuntimeTrace(
+                L"Adaptive fallback probe monitor=%p primaryCapture=%d "
+                L"primaryBlack=%d fallbackCapture=%d fallbackBlack=%d",
+                request.monitor,
+                primarySamples.has_value(),
+                isPrimaryBlack,
+                fallbackSamples.has_value(),
+                isFallbackBlack);
+        }
+
+        if (primarySamples.has_value() && fallbackSamples.has_value()) {
+            adaptive_taskbar_morph::RecordProbeResult(
+                probeCopy, request, isPrimaryBlack, isFallbackBlack,
+                nowTicks);
+        } else {
+            // A capture failure is not evidence of legitimate stable black.
+            // Keep probing so recovery can use the broader source immediately.
+            probeCopy.Invalidate();
+        }
+
+        samples = adaptive_taskbar_morph::SelectAdaptiveSamples(
+            primarySamples, isPrimaryBlack, fallbackSamples, isFallbackBlack);
+    }
+
+    if (usingOverride) {
+        *probeStateOverride = probeCopy;
+    } else {
+        std::lock_guard lock(g_fallbackProbeMutex);
+        g_fallbackProbeStates[request.monitor] = probeCopy;
+    }
+
     if (!samples) {
         return std::nullopt;
     }
@@ -3738,8 +4208,8 @@ std::optional<AdaptiveColorTriplet> SampleAdaptiveColors(
         (*samples)[6],
         (*samples)[8],
     };
-    colors.sourceWindow = target.window;
-    colors.anchorWindow = target.anchorWindow;
+    colors.sourceWindow = request.window;
+    colors.anchorWindow = request.anchorWindow;
     return colors;
 }
 
@@ -3839,21 +4309,102 @@ void RequestAdaptiveSnapshot(
     }
 }
 
-std::optional<MonitorState::SampleTarget> GetForegroundSampleTarget(
-    const Settings& settings) {
-    if (IsSpecialViewActive()) {
+std::optional<adaptive_taskbar_morph::AdaptiveSampleRequest>
+GetAdaptiveSampleRequest(
+    HMONITOR monitor,
+    const Settings& settings,
+    unsigned reason = 0) {
+    if (!monitor || !settings.adaptiveColor) {
         return std::nullopt;
     }
+
+    auto mode = GetVisualMode(monitor, settings);
+    if (mode != adaptive_taskbar_morph::VisualMode::FullBar) {
+        return std::nullopt;
+    }
+
+    MONITORINFO monitorInfo{};
+    monitorInfo.cbSize = sizeof(monitorInfo);
+    if (!GetMonitorInfo(monitor, &monitorInfo) ||
+        monitorInfo.rcMonitor.right <= monitorInfo.rcMonitor.left ||
+        monitorInfo.rcMonitor.bottom <= monitorInfo.rcMonitor.top) {
+        return std::nullopt;
+    }
+
+    HWND taskbarWnd = GetTaskbarForMonitor(monitor);
+    RECT taskbarRect{};
+    bool hasTaskbarRect = taskbarWnd && GetWindowRect(taskbarWnd, &taskbarRect);
+    if (!hasTaskbarRect) {
+        taskbarRect = {
+            monitorInfo.rcMonitor.left,
+            monitorInfo.rcMonitor.bottom - 48,
+            monitorInfo.rcMonitor.right,
+            monitorInfo.rcMonitor.bottom,
+        };
+    }
+
+    auto edge = GetTaskbarEdge(monitorInfo.rcMonitor, taskbarRect);
+    bool autoHide = IsTaskbarAutoHide(taskbarWnd, monitorInfo.rcMonitor, taskbarRect);
+    auto scene = GetEffectiveScene(monitor);
+
+    auto regions = adaptive_taskbar_morph::CalculateCaptureRegions(
+        monitorInfo.rcMonitor, taskbarRect, edge, scene, autoHide);
+
+    adaptive_taskbar_morph::AdaptiveSampleRequest request{};
+    request.monitor = monitor;
+    request.scene = scene;
+    request.mode = mode;
+    request.edge = edge;
+    request.primaryRect = regions.primary;
+    request.fallbackRect = regions.fallback;
+    request.generation = g_snapshotRequestGeneration.load(std::memory_order_acquire);
+    request.reason = reason;
+
     HWND foreground = GetForegroundWindow();
-    if (!foreground || !IsWindowCandidate(foreground, settings)) {
-        return std::nullopt;
+    HMONITOR foregroundMonitor = foreground
+        ? MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
+        : nullptr;
+
+    auto target = (scene == adaptive_taskbar_morph::Scene::Maximized ||
+                   scene == adaptive_taskbar_morph::Scene::Windowed)
+        ? g_monitorState.GetSampleTarget(foreground, monitor, scene)
+        : std::nullopt;
+
+    HWND trackedTarget = target ? target->window : nullptr;
+    HWND trackedAnchor = target ? target->anchorWindow : nullptr;
+
+    auto identity = adaptive_taskbar_morph::ResolveSampleTargetIdentity(
+        scene, monitor, foreground, foregroundMonitor, trackedTarget, trackedAnchor);
+
+    request.window = identity.window;
+    request.anchorWindow = identity.anchorWindow;
+    request.requiresForegroundValidation = identity.requiresForegroundValidation;
+
+    return request;
+}
+
+bool HasActiveAdaptiveConsumer(const Settings& settings) {
+    if (!settings.adaptiveColor) {
+        return false;
     }
-    HMONITOR monitor =
-        MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
-    if (!monitor || !UsesAdaptiveFullBar(monitor, settings)) {
-        return std::nullopt;
+    std::lock_guard lock(g_visualsMutex);
+    if (!g_visuals.empty()) {
+        for (const auto& visual : g_visuals) {
+            if (visual && visual->monitor &&
+                UsesAdaptiveFullBar(visual->monitor, settings)) {
+                return true;
+            }
+        }
+    } else {
+        HWND primary = FindPrimaryTaskbar();
+        HMONITOR mon = primary
+            ? MonitorFromWindow(primary, MONITOR_DEFAULTTOPRIMARY)
+            : nullptr;
+        if (mon && UsesAdaptiveFullBar(mon, settings)) {
+            return true;
+        }
     }
-    return g_monitorState.GetSampleTarget(foreground, monitor);
+    return false;
 }
 
 void RequestSceneReconcile(const wchar_t* eventName,
@@ -3868,14 +4419,19 @@ void RequestSceneReconcile(const wchar_t* eventName,
     RequestAdaptiveSnapshot(reason);
     uint64_t generation =
         g_snapshotRequestGeneration.load(std::memory_order_acquire);
-    auto target =
-        GetForegroundSampleTarget(GetSettingsSnapshot());
+    auto settings = GetSettingsSnapshot();
+    HMONITOR fgMon = currentForeground
+        ? MonitorFromWindow(currentForeground, MONITOR_DEFAULTTONEAREST)
+        : nullptr;
+    auto request = fgMon
+        ? GetAdaptiveSampleRequest(fgMon, settings, reason)
+        : std::nullopt;
     RuntimeTrace(
         L"Scene event name=%s eventWindow=%p oldForeground=%p "
         L"newForeground=%p anchor=%p monitor=%p generation=%llu",
         eventName, eventWindow, previousForeground, currentForeground,
-        target ? target->anchorWindow : nullptr,
-        target ? target->monitor : nullptr,
+        request ? request->anchorWindow : nullptr,
+        request ? request->monitor : nullptr,
         static_cast<unsigned long long>(generation));
 }
 
@@ -3909,9 +4465,7 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
 
     while (!g_unloading) {
         auto settings = GetSettingsSnapshot();
-        bool polling =
-            settings.adaptiveColor &&
-            GetForegroundSampleTarget(settings).has_value();
+        bool polling = HasActiveAdaptiveConsumer(settings);
         DWORD waitMilliseconds = polling ? 1000 : INFINITE;
         uint64_t settleDueTick =
             g_snapshotSettleDueTick.load(std::memory_order_acquire);
@@ -3981,107 +4535,128 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
             continue;
         }
 
-        auto target = GetForegroundSampleTarget(settings);
+        std::vector<HMONITOR> monitors;
+        {
+            std::lock_guard lock(g_visualsMutex);
+            for (const auto& visual : g_visuals) {
+                if (visual && visual->monitor) {
+                    if (std::find(monitors.begin(), monitors.end(),
+                                  visual->monitor) == monitors.end()) {
+                        monitors.push_back(visual->monitor);
+                    }
+                }
+            }
+        }
+        if (monitors.empty()) {
+            HWND primaryTaskbar = FindPrimaryTaskbar();
+            HMONITOR primaryMon = primaryTaskbar
+                ? MonitorFromWindow(primaryTaskbar, MONITOR_DEFAULTTOPRIMARY)
+                : nullptr;
+            if (primaryMon) {
+                monitors.push_back(primaryMon);
+            }
+        }
+
         if (!periodicCheck) {
             RuntimeTrace(
-                L"Scene reconcile phase=%s foreground=%p anchor=%p "
-                L"monitor=%p generation=%llu result=%s",
+                L"Scene reconcile phase=%s monitors=%zu generation=%llu",
                 followupCheck ? L"settle" : L"debounced",
-                target ? target->window : GetForegroundWindow(),
-                target ? target->anchorWindow : nullptr,
-                target ? target->monitor : nullptr,
-                static_cast<unsigned long long>(requestGeneration),
-                target ? L"sample" : L"no-target");
+                monitors.size(),
+                static_cast<unsigned long long>(requestGeneration));
         }
-        if (!target) {
-            finishFollowupIfCurrent();
-            continue;
-        }
+
         if (followupCheck) {
             if (g_snapshotSettleDueTick.load(
                     std::memory_order_acquire) != settleDueTick) {
                 continue;
             }
         }
-        auto sampleStarted = std::chrono::steady_clock::now();
-        auto sampled = SampleAdaptiveColors(*target, settings);
-        uint64_t elapsedMicroseconds =
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - sampleStarted)
-                .count();
-        uint64_t checks =
-            g_snapshotChecks.fetch_add(1, std::memory_order_relaxed) + 1;
-        g_snapshotTotalMicroseconds.fetch_add(
-            elapsedMicroseconds, std::memory_order_relaxed);
-        UpdateMaximumSampleTime(elapsedMicroseconds);
-        if (checks % 60 == 0) {
-            LogAdaptivePerformance(L"periodic");
-        }
 
-        if (!sampled) {
-            finishFollowupIfCurrent();
-            continue;
-        }
-        bool stale =
-            g_snapshotRequestGeneration.load(std::memory_order_acquire) !=
-                requestGeneration ||
-            GetForegroundWindow() != target->window ||
-            MonitorFromWindow(
-                target->window, MONITOR_DEFAULTTONEAREST) !=
-                target->monitor ||
-            !UsesAdaptiveFullBar(target->monitor, settings) ||
-            !IsWindowCandidate(target->anchorWindow, settings) ||
-            MonitorFromWindow(
-                target->anchorWindow, MONITOR_DEFAULTTONEAREST) !=
-                target->monitor ||
-            IsSpecialViewActive();
-        if (stale) {
-            finishFollowupIfCurrent();
-            continue;
+        for (HMONITOR monitor : monitors) {
+            if (!UsesAdaptiveFullBar(monitor, settings)) {
+                continue;
+            }
+            auto request = GetAdaptiveSampleRequest(monitor, settings, reasons);
+            if (!request) {
+                continue;
+            }
+
+            auto sampleStarted = std::chrono::steady_clock::now();
+            auto sampled = SampleAdaptiveColors(*request, settings);
+            uint64_t elapsedMicroseconds =
+                std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - sampleStarted)
+                    .count();
+            uint64_t checks =
+                g_snapshotChecks.fetch_add(1, std::memory_order_relaxed) + 1;
+            g_snapshotTotalMicroseconds.fetch_add(
+                elapsedMicroseconds, std::memory_order_relaxed);
+            UpdateMaximumSampleTime(elapsedMicroseconds);
+            if (checks % 60 == 0) {
+                LogAdaptivePerformance(L"periodic");
+            }
+
+            if (!sampled) {
+                continue;
+            }
+
+            bool stale =
+                g_snapshotRequestGeneration.load(std::memory_order_acquire) !=
+                    requestGeneration ||
+                !UsesAdaptiveFullBar(monitor, settings) ||
+                IsSpecialViewActive();
+            if (request->requiresForegroundValidation && request->window) {
+                if (GetForegroundWindow() != request->window) {
+                    stale = true;
+                }
+            }
+            if (stale) {
+                continue;
+            }
+
+            auto previous = GetLatestAdaptiveColors(monitor);
+            if (previous &&
+                !ShouldApplyAdaptiveColors(
+                    *previous, *sampled, settings.adaptiveProfile)) {
+                continue;
+            }
+
+            if (periodicCheck) {
+                RuntimeTrace(
+                    L"Scene reconcile phase=periodic-change monitor=%p "
+                    L"scene=%d generation=%llu result=apply",
+                    monitor, static_cast<int>(request->scene),
+                    static_cast<unsigned long long>(requestGeneration));
+            }
+            sampled->generation = ++generation;
+            g_snapshotApplications.fetch_add(1, std::memory_order_relaxed);
+            RuntimeTrace(
+                L"Adaptive apply reason=%s monitor=%p scene=%d "
+                L"samples=%02X%02X%02X/%02X%02X%02X/%02X%02X%02X/"
+                L"%02X%02X%02X/%02X%02X%02X base=%02X%02X%02X "
+                L"stops=%02X%02X%02X/%02X%02X%02X/%02X%02X%02X "
+                L"durationUs=%llu",
+                AdaptiveReasonName(reasons), monitor,
+                static_cast<int>(request->scene),
+                sampled->samples[0].R, sampled->samples[0].G,
+                sampled->samples[0].B, sampled->samples[1].R,
+                sampled->samples[1].G, sampled->samples[1].B,
+                sampled->samples[2].R, sampled->samples[2].G,
+                sampled->samples[2].B, sampled->samples[3].R,
+                sampled->samples[3].G, sampled->samples[3].B,
+                sampled->samples[4].R, sampled->samples[4].G,
+                sampled->samples[4].B, sampled->base.R,
+                sampled->base.G, sampled->base.B, sampled->left.R,
+                sampled->left.G, sampled->left.B, sampled->center.R,
+                sampled->center.G, sampled->center.B, sampled->right.R,
+                sampled->right.G, sampled->right.B,
+                static_cast<unsigned long long>(elapsedMicroseconds));
+            PostAdaptiveColors(monitor, *sampled);
         }
 
         finishFollowupIfCurrent();
-
-        auto previous = GetLatestAdaptiveColors(target->monitor);
-        if (previous &&
-            !ShouldApplyAdaptiveColors(
-                *previous, *sampled, settings.adaptiveProfile)) {
-            continue;
-        }
-
-        if (periodicCheck) {
-            RuntimeTrace(
-                L"Scene reconcile phase=periodic-change foreground=%p "
-                L"anchor=%p monitor=%p generation=%llu result=apply",
-                target->window, target->anchorWindow, target->monitor,
-                static_cast<unsigned long long>(requestGeneration));
-        }
-        sampled->generation = ++generation;
-        g_snapshotApplications.fetch_add(1, std::memory_order_relaxed);
-        RuntimeTrace(
-            L"Adaptive apply reason=%s monitor=%p foreground=%p "
-            L"anchor=%p samples="
-            L"%02X%02X%02X/%02X%02X%02X/%02X%02X%02X/"
-            L"%02X%02X%02X/%02X%02X%02X base=%02X%02X%02X "
-            L"stops=%02X%02X%02X/%02X%02X%02X/%02X%02X%02X "
-            L"durationUs=%llu",
-            AdaptiveReasonName(reasons), target->monitor, target->window,
-            target->anchorWindow,
-            sampled->samples[0].R, sampled->samples[0].G,
-            sampled->samples[0].B, sampled->samples[1].R,
-            sampled->samples[1].G, sampled->samples[1].B,
-            sampled->samples[2].R, sampled->samples[2].G,
-            sampled->samples[2].B, sampled->samples[3].R,
-            sampled->samples[3].G, sampled->samples[3].B,
-            sampled->samples[4].R, sampled->samples[4].G,
-            sampled->samples[4].B, sampled->base.R,
-            sampled->base.G, sampled->base.B, sampled->left.R,
-            sampled->left.G, sampled->left.B, sampled->center.R,
-            sampled->center.G, sampled->center.B, sampled->right.R,
-            sampled->right.G, sampled->right.B,
-            static_cast<unsigned long long>(elapsedMicroseconds));
-        PostAdaptiveColors(target->monitor, *sampled);
     }
+
     return 0;
 }
 
@@ -6105,6 +6680,10 @@ void Wh_ModUninit() {
         }
     }
     g_monitorState.Clear();
+    {
+        std::lock_guard lock(g_fallbackProbeMutex);
+        g_fallbackProbeStates.clear();
+    }
     CloseRuntimeTrace();
 }
 
