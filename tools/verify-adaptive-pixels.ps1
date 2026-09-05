@@ -1,7 +1,8 @@
 param(
     [string]$InputDirectory,
     [ValidateSet('None', 'Neutral', 'Adaptive', 'AdaptiveGlow', 'All')]
-    [string]$ExpectedLineStyle = 'Adaptive'
+    [string]$ExpectedLineStyle = 'Adaptive',
+    [switch]$AsJson
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,18 +26,109 @@ if ((Split-Path -Leaf $InputDirectory) -eq 'screenshots') {
     }
 }
 
+function ConvertTo-LinearChannel([double]$c) {
+    $v = $c / 255.0
+    if ($v -le 0.04045) {
+        return $v / 12.92
+    }
+    return [Math]::Pow(($v + 0.055) / 1.055, 2.4)
+}
+
+function Get-RelativeLuminance([int]$r, [int]$g, [int]$b) {
+    $rLin = ConvertTo-LinearChannel $r
+    $gLin = ConvertTo-LinearChannel $g
+    $bLin = ConvertTo-LinearChannel $b
+    return (0.2126 * $rLin) + (0.7152 * $gLin) + (0.0722 * $bLin)
+}
+
+function Get-ContrastRatio([double]$lum1, [double]$lum2) {
+    $lighter = [Math]::Max($lum1, $lum2)
+    $darker = [Math]::Min($lum1, $lum2)
+    return ($lighter + 0.05) / ($darker + 0.05)
+}
+
+function Get-RgbDistance([string]$First, [string]$Second) {
+    $firstRgb = 0, 2, 4 | ForEach-Object {
+        [Convert]::ToInt32($First.Substring($_, 2), 16)
+    }
+    $secondRgb = 0, 2, 4 | ForEach-Object {
+        [Convert]::ToInt32($Second.Substring($_, 2), 16)
+    }
+    return [Math]::Sqrt(
+        [Math]::Pow($firstRgb[0] - $secondRgb[0], 2) +
+        [Math]::Pow($firstRgb[1] - $secondRgb[1], 2) +
+        [Math]::Pow($firstRgb[2] - $secondRgb[2], 2))
+}
+
 $colors = @{}
+$spatialZones = @{}
 $topLineColors = @{}
 $aboveTaskbarColors = @{}
+$contrastResults = @{}
+
+$whiteLum = Get-RelativeLuminance 255 255 255
+$darkLum = Get-RelativeLuminance 16 18 24
 
 foreach ($name in $files.Keys) {
+    if (-not (Test-Path -LiteralPath $files[$name])) {
+        throw "Verification screenshot not found: $($files[$name])"
+    }
     $bitmap = [Drawing.Bitmap]::new($files[$name])
     try {
-        $x = [Math]::Max(10, [int]($bitmap.Width * 0.08))
         $y = [Math]::Max(10, $bitmap.Height - 30)
+
+        # Primary left-center probe (8% / 15%)
+        $x = [Math]::Max(10, [int]($bitmap.Width * 0.08))
         $pixel = $bitmap.GetPixel($x, $y)
-        $colors[$name] = '{0:X2}{1:X2}{2:X2}' -f `
-            $pixel.R, $pixel.G, $pixel.B
+        $hex = '{0:X2}{1:X2}{2:X2}' -f $pixel.R, $pixel.G, $pixel.B
+        $colors[$name] = $hex
+
+        # Probe 3 horizontal spatial zones: Left (15%), Center (50%), Right (75%)
+        $xLeft = [int]($bitmap.Width * 0.15)
+        $xCenter = [int]($bitmap.Width * 0.50)
+        $xRight = [int]($bitmap.Width * 0.75)
+
+        $pixLeft = $bitmap.GetPixel($xLeft, $y)
+        $pixCenter = $bitmap.GetPixel($xCenter, $y)
+        $pixRight = $bitmap.GetPixel($xRight, $y)
+
+        $hexLeft = '{0:X2}{1:X2}{2:X2}' -f $pixLeft.R, $pixLeft.G, $pixLeft.B
+        $hexCenter = '{0:X2}{1:X2}{2:X2}' -f $pixCenter.R, $pixCenter.G, $pixCenter.B
+        $hexRight = '{0:X2}{1:X2}{2:X2}' -f $pixRight.R, $pixRight.G, $pixRight.B
+
+        $spatialZones[$name] = [ordered]@{
+            Left = $hexLeft
+            Center = $hexCenter
+            Right = $hexRight
+        }
+
+        # Calculate WCAG AA contrast for each spatial stop against white foreground
+        $lumLeft = Get-RelativeLuminance $pixLeft.R $pixLeft.G $pixLeft.B
+        $lumCenter = Get-RelativeLuminance $pixCenter.R $pixCenter.G $pixCenter.B
+        $lumRight = Get-RelativeLuminance $pixRight.R $pixRight.G $pixRight.B
+
+        $contrastLeft = Get-ContrastRatio $whiteLum $lumLeft
+        $contrastCenter = Get-ContrastRatio $whiteLum $lumCenter
+        $contrastRight = Get-ContrastRatio $whiteLum $lumRight
+        $worstWhiteContrast = [Math]::Min($contrastLeft, [Math]::Min($contrastCenter, $contrastRight))
+
+        $contrastDarkLeft = Get-ContrastRatio $lumLeft $darkLum
+        $contrastDarkCenter = Get-ContrastRatio $lumCenter $darkLum
+        $contrastDarkRight = Get-ContrastRatio $lumRight $darkLum
+        $worstDarkContrast = [Math]::Min($contrastDarkLeft, [Math]::Min($contrastDarkCenter, $contrastDarkRight))
+
+        # Best foreground must satisfy WCAG AA threshold 4.5:1
+        $bestContrast = [Math]::Max($worstWhiteContrast, $worstDarkContrast)
+        if ($bestContrast -lt 4.5) {
+            throw "Spatial palette '$name' failed WCAG AA 4.5:1 contrast requirement (best contrast was $([Math]::Round($bestContrast, 2)):1)"
+        }
+
+        $contrastResults[$name] = [ordered]@{
+            WhiteContrastWorst = [Math]::Round($worstWhiteContrast, 2)
+            DarkContrastWorst = [Math]::Round($worstDarkContrast, 2)
+            ResolvedForeground = if ($worstWhiteContrast -ge $worstDarkContrast) { 'White' } else { 'Dark' }
+            PassedWcagAA = $true
+        }
 
         # Probe the top separator line at the top boundary of standard 48px taskbar
         $lineY = [Math]::Max(0, $bitmap.Height - 48)
@@ -57,23 +149,10 @@ foreach ($name in $files.Keys) {
 
 $unique = @($colors.Values | Sort-Object -Unique)
 foreach ($name in @('Cool', 'Warm', 'Mixed')) {
-    Write-Output "$name taskbarPixel=#$($colors[$name]) topLine=#$($topLineColors[$name])"
+    Write-Output "$name taskbarPixel=#$($colors[$name]) topLine=#$($topLineColors[$name]) zones=(L=#$($spatialZones[$name].Left), C=#$($spatialZones[$name].Center), R=#$($spatialZones[$name].Right)) contrast=$($contrastResults[$name].WhiteContrastWorst):1"
 }
 if ($unique.Count -lt 3) {
     throw "Adaptive taskbar pixels don't reflect all three palettes"
-}
-
-function Get-RgbDistance([string]$First, [string]$Second) {
-    $firstRgb = 0, 2, 4 | ForEach-Object {
-        [Convert]::ToInt32($First.Substring($_, 2), 16)
-    }
-    $secondRgb = 0, 2, 4 | ForEach-Object {
-        [Convert]::ToInt32($Second.Substring($_, 2), 16)
-    }
-    return [Math]::Sqrt(
-        [Math]::Pow($firstRgb[0] - $secondRgb[0], 2) +
-        [Math]::Pow($firstRgb[1] - $secondRgb[1], 2) +
-        [Math]::Pow($firstRgb[2] - $secondRgb[2], 2))
 }
 
 foreach ($pair in @(
@@ -100,3 +179,17 @@ if ($ExpectedLineStyle -in @('Adaptive', 'All')) {
 }
 
 Write-Output 'Adaptive taskbar pixel differentiation passed'
+Write-Output 'Spatial zone palette and WCAG AA foreground contrast verified'
+
+if ($AsJson) {
+    [ordered]@{
+        Palettes = $colors
+        SpatialZones = $spatialZones
+        TopLineColors = $topLineColors
+        AboveTaskbarColors = $aboveTaskbarColors
+        Contrast = $contrastResults
+        PixelDifferentiationPassed = $true
+        TopLinePassed = ($ExpectedLineStyle -in @('None', 'Neutral') -or ($lineUnique.Count -ge 2))
+        WcagContrastPassed = $true
+    } | ConvertTo-Json -Depth 4
+}

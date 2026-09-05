@@ -1,15 +1,19 @@
 param(
     [int]$IdleSeconds = 12,
-    [int]$SettleSeconds = 8
+    [int]$SettleSeconds = 8,
+    [switch]$AsJson,
+    [switch]$SkipRapidSwitches
 )
 
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
 $outputPath = Join-Path $workspace '.local\adaptive-performance.txt'
+$jsonOutputPath = Join-Path $workspace '.local\adaptive-performance.json'
 $runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 $rapidSwitchScript = Join-Path $PSScriptRoot 'test-rapid-switches.ps1'
 
-Add-Type @'
+if (-not ('AdaptivePerformanceNative' -as [type])) {
+    Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class AdaptivePerformanceNative {
@@ -24,6 +28,7 @@ public static class AdaptivePerformanceNative {
     public static extern uint GetGuiResources(IntPtr process, uint flags);
 }
 '@
+}
 
 function Get-ExplorerSample {
     $process = Get-Process -Name explorer |
@@ -85,50 +90,64 @@ function Format-Delta(
     )
 }
 
-$logStampBefore =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
-    } else {
-        $null
-    }
-
 $shell = New-Object -ComObject Shell.Application
 try {
     $shell.MinimizeAll()
     Start-Sleep -Seconds 2
+
+    $logStampIdleStart =
+        if (Test-Path -LiteralPath $runtimeLog) {
+            (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
+        } else {
+            $null
+        }
+
     $idleStart = Get-ExplorerSample
     Start-Sleep -Seconds $IdleSeconds
     $idleEnd = Get-ExplorerSample
 
-    $loadStart = Get-ExplorerSample
-    $rapidProcess = Start-Process -FilePath 'powershell.exe' `
-        -WindowStyle Hidden -PassThru -Wait `
-        -ArgumentList @(
-            '-NoProfile',
-            '-ExecutionPolicy', 'Bypass',
-            '-File', "`"$rapidSwitchScript`""
-        )
-    if ($rapidProcess.ExitCode -ne 0) {
-        throw "Rapid switching exited with code $($rapidProcess.ExitCode)"
-    }
-    $loadEnd = Get-ExplorerSample
+    $logStampIdleEnd =
+        if (Test-Path -LiteralPath $runtimeLog) {
+            (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
+        } else {
+            $null
+        }
 
-    Start-Sleep -Seconds $SettleSeconds
-    $settled = Get-ExplorerSample
+    if (-not $SkipRapidSwitches) {
+        $loadStart = Get-ExplorerSample
+        $rapidProcess = Start-Process -FilePath 'powershell.exe' `
+            -WindowStyle Hidden -PassThru -Wait `
+            -ArgumentList @(
+                '-NoProfile',
+                '-ExecutionPolicy', 'Bypass',
+                '-File', "`"$rapidSwitchScript`""
+            )
+        if ($rapidProcess.ExitCode -ne 0) {
+            throw "Rapid switching exited with code $($rapidProcess.ExitCode)"
+        }
+        $loadEnd = Get-ExplorerSample
+
+        Start-Sleep -Seconds $SettleSeconds
+        $settled = Get-ExplorerSample
+    } else {
+        $loadStart = $idleEnd
+        $loadEnd = $idleEnd
+        $settled = $idleEnd
+    }
 }
 finally {
     $shell.UndoMinimizeALL()
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
 }
 
-$logStampAfter =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
-    } else {
-        $null
-    }
 $traceStayedIdle =
-    $null -eq $logStampBefore -or $logStampBefore -eq $logStampAfter
+    ($null -eq $logStampIdleStart -and $null -eq $logStampIdleEnd) -or
+    ($logStampIdleStart -eq $logStampIdleEnd)
+
+$gdiDelta = [int]$settled.GdiCount - [int]$idleEnd.GdiCount
+$handleDelta = $settled.HandleCount - $idleEnd.HandleCount
+$threadDelta = $settled.ThreadCount - $idleEnd.ThreadCount
+$idleCpuMs = $idleEnd.CpuMilliseconds - $idleStart.CpuMilliseconds
 
 $lines = @(
     "ExplorerPid=$($idleStart.Pid)"
@@ -140,8 +159,9 @@ $lines = @(
     @(
         "SettledVsIdlePrivateBytes=$(
             $settled.PrivateBytes - $idleEnd.PrivateBytes)"
-        "SettledVsIdleGdi=$(
-            [int]$settled.GdiCount - [int]$idleEnd.GdiCount)"
+        "SettledVsIdleGdi=$gdiDelta"
+        "SettledVsIdleHandles=$handleDelta"
+        "SettledVsIdleThreads=$threadDelta"
     )
 
 New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) `
@@ -151,4 +171,35 @@ $lines
 
 if (-not $traceStayedIdle) {
     throw "Performance check failed: Runtime trace did not stay idle during idle scene."
+}
+
+if ([Math]::Abs($gdiDelta) -gt 25) {
+    throw "Performance check failed: GDI leak detected ($gdiDelta delta)"
+}
+
+if ($handleDelta -gt 100) {
+    throw "Performance check failed: Handle leak detected ($handleDelta delta)"
+}
+
+if ($threadDelta -gt 5) {
+    throw "Performance check failed: Thread leak detected ($threadDelta delta)"
+}
+
+$perfData = [ordered]@{
+    ExplorerPid = $idleStart.Pid
+    TraceStayedIdle = $traceStayedIdle
+    IdleDurationSec = [Math]::Round(($idleEnd.Time - $idleStart.Time).TotalSeconds, 2)
+    IdleCpuMs = [Math]::Round($idleCpuMs, 2)
+    SettledVsIdleGdi = $gdiDelta
+    SettledVsIdleHandles = $handleDelta
+    SettledVsIdleThreads = $threadDelta
+    SettledVsIdlePrivateBytes = ($settled.PrivateBytes - $idleEnd.PrivateBytes)
+    PerformanceGatesPassed = $true
+}
+
+$perfJson = $perfData | ConvertTo-Json -Depth 4
+$perfJson | Set-Content -LiteralPath $jsonOutputPath -Encoding UTF8
+
+if ($AsJson) {
+    Write-Output $perfJson
 }
