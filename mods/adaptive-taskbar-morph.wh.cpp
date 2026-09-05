@@ -667,6 +667,25 @@ constexpr TopLineStyle ResolveTopLineStyle(TopLineStyle globalStyle, SceneTopLin
     return globalStyle;
 }
 
+constexpr TopLineStyle ResolveEffectiveTopLineStyle(
+    VisualMode mode,
+    TopLineStyle globalStyle,
+    SceneTopLineStyle sceneOverride) {
+    if (mode == VisualMode::WindowsDefault) {
+        return TopLineStyle::None;
+    }
+    return ResolveTopLineStyle(globalStyle, sceneOverride);
+}
+
+constexpr TopLineStyle ResolveEffectiveTopLineStyle(
+    VisualMode mode,
+    TopLineStyle resolvedStyle) {
+    if (mode == VisualMode::WindowsDefault) {
+        return TopLineStyle::None;
+    }
+    return resolvedStyle;
+}
+
 constexpr AnimationPolicy ParseAnimationPolicy(const wchar_t* value, AnimationPolicy fallback = AnimationPolicy::FollowWindows) {
     if (WCSMatches(value, L"followWindows")) return AnimationPolicy::FollowWindows;
     if (WCSMatches(value, L"always")) return AnimationPolicy::Always;
@@ -786,6 +805,15 @@ struct RgbColor {
     uint8_t b{0};
 
     constexpr bool operator==(const RgbColor& other) const = default;
+};
+
+struct RgbaColor {
+    uint8_t a{255};
+    uint8_t r{0};
+    uint8_t g{0};
+    uint8_t b{0};
+
+    constexpr bool operator==(const RgbaColor& other) const = default;
 };
 
 struct SpatialPalette {
@@ -1748,6 +1776,19 @@ struct ForegroundDecision {
     SpatialPalette correctedPalette{};
     double worstStopContrast{1.0};
 };
+
+// Slice 8 top separator line contracts
+inline constexpr uint8_t kNeutralLineAlpha = 0x33;
+inline constexpr double kAdaptiveGlowHeight = 4.0;
+inline constexpr uint8_t kAdaptiveGlowTopAlpha = 80;
+inline constexpr uint8_t kAdaptiveGlowBottomAlpha = 0;
+
+constexpr RgbaColor ResolveNeutralLineColor(ForegroundTone tone) {
+    if (tone == ForegroundTone::Dark) {
+        return RgbaColor{kNeutralLineAlpha, kDarkForegroundRgb.r, kDarkForegroundRgb.g, kDarkForegroundRgb.b};
+    }
+    return RgbaColor{kNeutralLineAlpha, kLightForegroundRgb.r, kLightForegroundRgb.g, kLightForegroundRgb.b};
+}
 
 inline double CalculateRelativeLuminance(RgbColor color) {
     return 0.2126 * SrgbChannelToLinear(color.r) +
@@ -4232,6 +4273,11 @@ struct TaskbarVisualState {
     wuxm::SolidColorBrush lightForegroundBrush{nullptr};
     wuxm::SolidColorBrush darkForegroundBrush{nullptr};
     std::optional<adaptive_taskbar_morph::SpatialPalette> lastAdaptivePalette;
+    wuxs::Rectangle customTopLine{nullptr};
+    wuxs::Rectangle customTopGlow{nullptr};
+    wuxm::LinearGradientBrush topLineBrush{nullptr};
+    wuxm::LinearGradientBrush topGlowBrush{nullptr};
+    wuxm::SolidColorBrush topNeutralBrush{nullptr};
 };
 
 bool RestoreCapturedProperties(
@@ -4777,6 +4823,36 @@ std::optional<AdaptiveColorTriplet> GetLatestAdaptiveColors(
                : std::optional<AdaptiveColorTriplet>(it->second);
 }
 
+void UpdateLineBrushStops(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    const adaptive_taskbar_morph::SpatialPalette& palette) {
+    if (!state || !state->topLineBrush || state->topLineBrush.GradientStops().Size() < 3) {
+        return;
+    }
+    auto stops = state->topLineBrush.GradientStops();
+    stops.GetAt(0).Color(winrt::Windows::UI::Color{
+        255, palette.left.r, palette.left.g, palette.left.b});
+    stops.GetAt(1).Color(winrt::Windows::UI::Color{
+        255, palette.center.r, palette.center.g, palette.center.b});
+    stops.GetAt(2).Color(winrt::Windows::UI::Color{
+        255, palette.right.r, palette.right.g, palette.right.b});
+}
+
+void UpdateGlowBrushStops(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    const adaptive_taskbar_morph::SpatialPalette& palette) {
+    if (!state || !state->topGlowBrush || state->topGlowBrush.GradientStops().Size() < 2) {
+        return;
+    }
+    auto stops = state->topGlowBrush.GradientStops();
+    stops.GetAt(0).Color(winrt::Windows::UI::Color{
+        adaptive_taskbar_morph::kAdaptiveGlowTopAlpha,
+        palette.center.r, palette.center.g, palette.center.b});
+    stops.GetAt(1).Color(winrt::Windows::UI::Color{
+        adaptive_taskbar_morph::kAdaptiveGlowBottomAlpha,
+        palette.center.r, palette.center.g, palette.center.b});
+}
+
 void PostAdaptiveColors(HMONITOR monitor,
                         const AdaptiveColorTriplet& colors) {
     {
@@ -4824,33 +4900,48 @@ void PostAdaptiveColors(HMONITOR monitor,
                             settings.foregroundOverride);
                         ApplyContrastDecision(state, decision);
 
+                        auto effectivePalette = palette;
+                        if (decision.worstStopContrast <
+                                adaptive_taskbar_morph::kMinTextContrastRatio ||
+                            decision.correctedPalette.left.r != palette.left.r ||
+                            decision.correctedPalette.left.g != palette.left.g ||
+                            decision.correctedPalette.left.b != palette.left.b ||
+                            decision.correctedPalette.center.r != palette.center.r ||
+                            decision.correctedPalette.center.g != palette.center.g ||
+                            decision.correctedPalette.center.b != palette.center.b ||
+                            decision.correctedPalette.right.r != palette.right.r ||
+                            decision.correctedPalette.right.g != palette.right.g ||
+                            decision.correctedPalette.right.b != palette.right.b) {
+                            effectivePalette = decision.correctedPalette;
+                        }
+
                         if (state->fullBrushController) {
                             AdaptiveColorTriplet effectiveColors = colors;
-                            if (decision.worstStopContrast <
-                                    adaptive_taskbar_morph::kMinTextContrastRatio ||
-                                decision.correctedPalette.left.r != palette.left.r ||
-                                decision.correctedPalette.left.g != palette.left.g ||
-                                decision.correctedPalette.left.b != palette.left.b ||
-                                decision.correctedPalette.center.r != palette.center.r ||
-                                decision.correctedPalette.center.g != palette.center.g ||
-                                decision.correctedPalette.center.b != palette.center.b ||
-                                decision.correctedPalette.right.r != palette.right.r ||
-                                decision.correctedPalette.right.g != palette.right.g ||
-                                decision.correctedPalette.right.b != palette.right.b) {
-                                effectiveColors.left = winrt::Windows::UI::Color{
-                                    255, decision.correctedPalette.left.r,
-                                    decision.correctedPalette.left.g,
-                                    decision.correctedPalette.left.b};
-                                effectiveColors.center = winrt::Windows::UI::Color{
-                                    255, decision.correctedPalette.center.r,
-                                    decision.correctedPalette.center.g,
-                                    decision.correctedPalette.center.b};
-                                effectiveColors.right = winrt::Windows::UI::Color{
-                                    255, decision.correctedPalette.right.r,
-                                    decision.correctedPalette.right.g,
-                                    decision.correctedPalette.right.b};
-                            }
+                            effectiveColors.left = winrt::Windows::UI::Color{
+                                255, effectivePalette.left.r,
+                                effectivePalette.left.g,
+                                effectivePalette.left.b};
+                            effectiveColors.center = winrt::Windows::UI::Color{
+                                255, effectivePalette.center.r,
+                                effectivePalette.center.g,
+                                effectivePalette.center.b};
+                            effectiveColors.right = winrt::Windows::UI::Color{
+                                255, effectivePalette.right.r,
+                                effectivePalette.right.g,
+                                effectivePalette.right.b};
                             state->fullBrushController->SetAdaptiveColors(effectiveColors);
+                        }
+
+                        if (state->topLineBrush) {
+                            UpdateLineBrushStops(state, effectivePalette);
+                        }
+                        if (state->topGlowBrush) {
+                            UpdateGlowBrushStops(state, effectivePalette);
+                        }
+                        if (state->topNeutralBrush && decision.tone.has_value()) {
+                            auto neutralColor = adaptive_taskbar_morph::ResolveNeutralLineColor(*decision.tone);
+                            state->topNeutralBrush.Color(winrt::Windows::UI::Color{
+                                neutralColor.a, neutralColor.r, neutralColor.g, neutralColor.b});
                         }
                     }
                 });
@@ -5553,6 +5644,125 @@ bool ApplyCustomVisualProperties(
     return true;
 }
 
+void ApplyTopLineState(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    adaptive_taskbar_morph::VisualMode mode,
+    const Settings& settings) {
+    using adaptive_taskbar_morph::TopLineStyle;
+    using adaptive_taskbar_morph::VisualMode;
+    auto line = state->customTopLine;
+    auto glow = state->customTopGlow;
+    if (!line) {
+        return;
+    }
+
+    if (mode == VisualMode::WindowsDefault) {
+        line.Visibility(Visibility::Collapsed);
+        if (glow) {
+            glow.Visibility(Visibility::Collapsed);
+        }
+        return;
+    }
+
+    auto effectiveLineStyle = adaptive_taskbar_morph::ResolveEffectiveTopLineStyle(
+        mode, settings.topLineStyle,
+        GetSceneTopLineStyle(settings, GetEffectiveScene(state->monitor)));
+
+    switch (effectiveLineStyle) {
+        case TopLineStyle::None: {
+            line.Visibility(Visibility::Collapsed);
+            if (glow) {
+                glow.Visibility(Visibility::Collapsed);
+            }
+            break;
+        }
+        case TopLineStyle::Neutral: {
+            auto tone = state->contrastController.CurrentTone().value_or(
+                adaptive_taskbar_morph::ForegroundTone::Light);
+            auto neutralColor = adaptive_taskbar_morph::ResolveNeutralLineColor(tone);
+            if (!state->topNeutralBrush) {
+                state->topNeutralBrush = wuxm::SolidColorBrush(
+                    winrt::Windows::UI::Color{
+                        neutralColor.a, neutralColor.r, neutralColor.g, neutralColor.b});
+            } else {
+                state->topNeutralBrush.Color(
+                    winrt::Windows::UI::Color{
+                        neutralColor.a, neutralColor.r, neutralColor.g, neutralColor.b});
+            }
+            line.Fill(state->topNeutralBrush);
+            line.Visibility(Visibility::Visible);
+            if (glow) {
+                glow.Visibility(Visibility::Collapsed);
+            }
+            break;
+        }
+        case TopLineStyle::Adaptive: {
+            if (!state->topLineBrush) {
+                state->topLineBrush = wuxm::LinearGradientBrush();
+                state->topLineBrush.StartPoint({0.0, 0.5});
+                state->topLineBrush.EndPoint({1.0, 0.5});
+                wuxm::GradientStop left; left.Offset(0.0);
+                wuxm::GradientStop center; center.Offset(0.5);
+                wuxm::GradientStop right; right.Offset(1.0);
+                state->topLineBrush.GradientStops().Append(left);
+                state->topLineBrush.GradientStops().Append(center);
+                state->topLineBrush.GradientStops().Append(right);
+            }
+            adaptive_taskbar_morph::SpatialPalette palette = state->lastAdaptivePalette.value_or(
+                adaptive_taskbar_morph::SpatialPalette{
+                    .left = {16, 18, 24},
+                    .center = {16, 18, 24},
+                    .right = {16, 18, 24},
+                });
+            UpdateLineBrushStops(state, palette);
+            line.Fill(state->topLineBrush);
+            line.Visibility(Visibility::Visible);
+            if (glow) {
+                glow.Visibility(Visibility::Collapsed);
+            }
+            break;
+        }
+        case TopLineStyle::AdaptiveGlow: {
+            if (!state->topLineBrush) {
+                state->topLineBrush = wuxm::LinearGradientBrush();
+                state->topLineBrush.StartPoint({0.0, 0.5});
+                state->topLineBrush.EndPoint({1.0, 0.5});
+                wuxm::GradientStop left; left.Offset(0.0);
+                wuxm::GradientStop center; center.Offset(0.5);
+                wuxm::GradientStop right; right.Offset(1.0);
+                state->topLineBrush.GradientStops().Append(left);
+                state->topLineBrush.GradientStops().Append(center);
+                state->topLineBrush.GradientStops().Append(right);
+            }
+            adaptive_taskbar_morph::SpatialPalette palette = state->lastAdaptivePalette.value_or(
+                adaptive_taskbar_morph::SpatialPalette{
+                    .left = {16, 18, 24},
+                    .center = {16, 18, 24},
+                    .right = {16, 18, 24},
+                });
+            UpdateLineBrushStops(state, palette);
+            line.Fill(state->topLineBrush);
+            line.Visibility(Visibility::Visible);
+
+            if (glow) {
+                if (!state->topGlowBrush) {
+                    state->topGlowBrush = wuxm::LinearGradientBrush();
+                    state->topGlowBrush.StartPoint({0.0, 0.0});
+                    state->topGlowBrush.EndPoint({0.0, 1.0});
+                    wuxm::GradientStop top; top.Offset(0.0);
+                    wuxm::GradientStop bottom; bottom.Offset(1.0);
+                    state->topGlowBrush.GradientStops().Append(top);
+                    state->topGlowBrush.GradientStops().Append(bottom);
+                }
+                UpdateGlowBrushStops(state, palette);
+                glow.Fill(state->topGlowBrush);
+                glow.Visibility(Visibility::Visible);
+            }
+            break;
+        }
+    }
+}
+
 bool ApplyVisualStateOnUiThread(
     const std::shared_ptr<TaskbarVisualState>& state,
     adaptive_taskbar_morph::VisualMode mode,
@@ -5590,6 +5800,22 @@ bool ApplyVisualStateOnUiThread(
             L"ApplyVisualStateOnUiThread.AdaptiveTaskbarFullBar",
             winrt::get_abi(full))) {
         return false;
+    }
+    if (auto line = state->customTopLine) {
+        if (!EnsureAllowedTaskbarTarget(
+                state, L"XamlVisualMutation", visualValue,
+                L"ApplyVisualStateOnUiThread.AdaptiveTaskbarTopLine",
+                winrt::get_abi(line))) {
+            return false;
+        }
+    }
+    if (auto glow = state->customTopGlow) {
+        if (!EnsureAllowedTaskbarTarget(
+                state, L"XamlVisualMutation", visualValue,
+                L"ApplyVisualStateOnUiThread.AdaptiveTaskbarTopGlow",
+                winrt::get_abi(glow))) {
+            return false;
+        }
     }
     RuntimeTrace(
         L"Visual apply monitor=%p scene=%d mode=%d animate=%d",
@@ -5632,6 +5858,12 @@ bool ApplyVisualStateOnUiThread(
         state->trayBorderBrush.Opacity(0);
         if (full) {
             full.Opacity(0);
+        }
+        if (auto line = state->customTopLine) {
+            line.Visibility(Visibility::Collapsed);
+        }
+        if (auto glow = state->customTopGlow) {
+            glow.Visibility(Visibility::Collapsed);
         }
         if (state->nativeFallbackActive) {
             ApplyNativeBackdrop(state->taskbarWnd, false);
@@ -5695,6 +5927,8 @@ bool ApplyVisualStateOnUiThread(
             *state->lastAdaptivePalette, mode, settings.foregroundOverride);
         ApplyContrastDecision(state, decision);
     }
+
+    ApplyTopLineState(state, mode, settings);
 
     bool doAnimation = animate && settings.enabledAnimation &&
                        settings.animationDurationMs > 0;
@@ -6542,6 +6776,26 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
             fullParent.Children().Append(customFull);
         }
         state->customFullBackground = customFull;
+
+        wuxs::Rectangle customGlow;
+        customGlow.Name(L"AdaptiveTaskbarTopGlow");
+        customGlow.IsHitTestVisible(false);
+        customGlow.HorizontalAlignment(HorizontalAlignment::Stretch);
+        customGlow.VerticalAlignment(VerticalAlignment::Top);
+        customGlow.Height(adaptive_taskbar_morph::kAdaptiveGlowHeight);
+        customGlow.Visibility(Visibility::Collapsed);
+        fullParent.Children().Append(customGlow);
+        state->customTopGlow = customGlow;
+
+        wuxs::Rectangle customLine;
+        customLine.Name(L"AdaptiveTaskbarTopLine");
+        customLine.IsHitTestVisible(false);
+        customLine.HorizontalAlignment(HorizontalAlignment::Stretch);
+        customLine.VerticalAlignment(VerticalAlignment::Top);
+        customLine.Height(1.0);
+        customLine.Visibility(Visibility::Collapsed);
+        fullParent.Children().Append(customLine);
+        state->customTopLine = customLine;
     }
 
     wuxc::Border desktopPill;
@@ -7261,6 +7515,18 @@ void RestoreVisualOnUiThread(
                 parent.Children().RemoveAt(customFullIndex);
             }
         }
+        if (auto line = state->customTopLine) {
+            uint32_t lineIndex = 0;
+            if (parent.Children().IndexOf(line, lineIndex)) {
+                parent.Children().RemoveAt(lineIndex);
+            }
+        }
+        if (auto glow = state->customTopGlow) {
+            uint32_t glowIndex = 0;
+            if (parent.Children().IndexOf(glow, glowIndex)) {
+                parent.Children().RemoveAt(glowIndex);
+            }
+        }
     }
     RestoreCapturedProperties(state);
     if (state->nativeFallbackActive) {
@@ -7270,6 +7536,11 @@ void RestoreVisualOnUiThread(
     state->trayBrush = nullptr;
     state->fullBrush = nullptr;
     state->customFullBackground = nullptr;
+    state->customTopLine = nullptr;
+    state->customTopGlow = nullptr;
+    state->topLineBrush = nullptr;
+    state->topGlowBrush = nullptr;
+    state->topNeutralBrush = nullptr;
     state->rootBrushController = nullptr;
     state->trayBrushController = nullptr;
     state->fullBrushController = nullptr;

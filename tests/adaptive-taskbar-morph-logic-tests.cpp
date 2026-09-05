@@ -378,6 +378,97 @@ int main() {
     Expect(adaptive_taskbar_morph::ClampCaptureGracePeriod(-1) == 3000, "ClampCaptureGracePeriod invalid fallback");
     Expect(adaptive_taskbar_morph::ClampCaptureGracePeriod(60000) == 30000, "ClampCaptureGracePeriod max clamp");
 
+    // --- Slice 8 Top Separator Line Contracts ---
+    using adaptive_taskbar_morph::ForegroundTone;
+    using adaptive_taskbar_morph::ResolveEffectiveTopLineStyle;
+    using adaptive_taskbar_morph::ResolveNeutralLineColor;
+
+    // 8.1 Exhaustive global style and scene override resolution
+    const TopLineStyle allGlobalStyles[] = {
+        TopLineStyle::Neutral,
+        TopLineStyle::Adaptive,
+        TopLineStyle::AdaptiveGlow,
+        TopLineStyle::None,
+    };
+    for (auto global : allGlobalStyles) {
+        Expect(adaptive_taskbar_morph::ResolveTopLineStyle(global, SceneTopLineStyle::UseGlobal) == global,
+               "UseGlobal must preserve the global top-line style");
+        Expect(adaptive_taskbar_morph::ResolveTopLineStyle(global, SceneTopLineStyle::Neutral) == TopLineStyle::Neutral,
+               "Scene override Neutral must take precedence over global");
+        Expect(adaptive_taskbar_morph::ResolveTopLineStyle(global, SceneTopLineStyle::Adaptive) == TopLineStyle::Adaptive,
+               "Scene override Adaptive must take precedence over global");
+        Expect(adaptive_taskbar_morph::ResolveTopLineStyle(global, SceneTopLineStyle::AdaptiveGlow) == TopLineStyle::AdaptiveGlow,
+               "Scene override AdaptiveGlow must take precedence over global");
+        Expect(adaptive_taskbar_morph::ResolveTopLineStyle(global, SceneTopLineStyle::None) == TopLineStyle::None,
+               "Scene override None must take precedence over global");
+    }
+
+    // 8.2 WindowsDefault suppression contract: WindowsDefault MUST suppress Morph-created line
+    for (auto global : allGlobalStyles) {
+        const SceneTopLineStyle allOverrides[] = {
+            SceneTopLineStyle::UseGlobal,
+            SceneTopLineStyle::Neutral,
+            SceneTopLineStyle::Adaptive,
+            SceneTopLineStyle::AdaptiveGlow,
+            SceneTopLineStyle::None,
+        };
+        for (auto overrideStyle : allOverrides) {
+            Expect(ResolveEffectiveTopLineStyle(VisualMode::WindowsDefault, global, overrideStyle) == TopLineStyle::None,
+                   "WindowsDefault must suppress line regardless of global style and scene override");
+        }
+        Expect(ResolveEffectiveTopLineStyle(VisualMode::WindowsDefault, global) == TopLineStyle::None,
+                   "WindowsDefault must suppress line regardless of pre-resolved style");
+    }
+
+    // 8.3 Non-WindowsDefault modes must preserve resolved line style
+    const VisualMode nonWindowsDefaultModes[] = {
+        VisualMode::Capsules,
+        VisualMode::FullBar,
+        VisualMode::AdaptiveColorOnly,
+        VisualMode::Transparent,
+    };
+    for (auto mode : nonWindowsDefaultModes) {
+        Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Neutral, SceneTopLineStyle::UseGlobal) == TopLineStyle::Neutral,
+               "Non-WindowsDefault mode preserves Neutral line");
+        Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Neutral, SceneTopLineStyle::Adaptive) == TopLineStyle::Adaptive,
+               "Non-WindowsDefault mode preserves Adaptive line override");
+        Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Neutral, SceneTopLineStyle::AdaptiveGlow) == TopLineStyle::AdaptiveGlow,
+               "Non-WindowsDefault mode preserves AdaptiveGlow line override");
+        Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Adaptive, SceneTopLineStyle::None) == TopLineStyle::None,
+               "Non-WindowsDefault mode preserves None line override");
+    }
+
+    // 8.4 Line consumer activation and suppression in UsesAdaptiveInput
+    Expect(adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::Adaptive, VisualMode::FullBar),
+           "UsesAdaptiveLine is true for Adaptive in FullBar");
+    Expect(adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::AdaptiveGlow, VisualMode::Capsules),
+           "UsesAdaptiveLine is true for AdaptiveGlow in Capsules");
+    Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::Neutral, VisualMode::FullBar),
+           "UsesAdaptiveLine is false for Neutral");
+    Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::None, VisualMode::FullBar),
+           "UsesAdaptiveLine is false for None");
+    Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::Adaptive, VisualMode::WindowsDefault),
+           "UsesAdaptiveLine is false for WindowsDefault");
+
+    // 8.5 Neutral line colors and glow metrics
+    Expect(adaptive_taskbar_morph::kNeutralLineAlpha == 0x33,
+           "Neutral line alpha must be ~20% (0x33)");
+    auto lightNeutralColor = ResolveNeutralLineColor(ForegroundTone::Light);
+    Expect(lightNeutralColor.a == 0x33 && lightNeutralColor.r == 255 &&
+               lightNeutralColor.g == 255 && lightNeutralColor.b == 255,
+           "Neutral line for light foreground must be white with 0x33 alpha");
+    auto darkNeutralColor = ResolveNeutralLineColor(ForegroundTone::Dark);
+    Expect(darkNeutralColor.a == 0x33 && darkNeutralColor.r == 16 &&
+               darkNeutralColor.g == 18 && darkNeutralColor.b == 24,
+           "Neutral line for dark foreground must be dark (#101218) with 0x33 alpha");
+
+    Expect(adaptive_taskbar_morph::kAdaptiveGlowHeight == 4.0,
+           "Adaptive glow height must be 4.0 px");
+    Expect(adaptive_taskbar_morph::kAdaptiveGlowTopAlpha == 80,
+           "Adaptive glow top alpha must be ~31% (80)");
+    Expect(adaptive_taskbar_morph::kAdaptiveGlowBottomAlpha == 0,
+           "Adaptive glow bottom alpha must be 0");
+
     std::cout << "adaptive-taskbar-morph logic tests passed\n";
 
     return 0;
