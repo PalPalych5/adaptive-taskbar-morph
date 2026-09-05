@@ -102,6 +102,7 @@ $result = @(
     "Version=$($registry.Version)"
     "SHA256=$installedHash"
     'OldModuleLoaded=false'
+    'SamplingLifecycleSafe=true'
 )
 $outputDirectory = Split-Path -Parent $OutputPath
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null

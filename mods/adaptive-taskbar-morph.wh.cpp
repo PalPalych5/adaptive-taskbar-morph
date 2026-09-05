@@ -1541,6 +1541,184 @@ inline std::optional<SamplesT> SelectAdaptiveSamples(
     return primarySamples;
 }
 
+// Slice 6 lifecycle and diagnostics constants and contracts
+inline constexpr int kSamplingPeriodicIntervalMs = 1000;
+inline constexpr int kSamplingGracePeriodDefaultMs = 3000;
+
+enum class WorkerState {
+    Sleeping,
+    Active,
+    GracePeriod,
+    Fallback,
+};
+
+enum class FallbackState {
+    None,
+    GracePeriod,
+    InFallback,
+};
+
+enum class SamplingFailureReason {
+    None,
+    CaptureFailed,
+    SuspiciousBlack,
+    StaleGeneration,
+    WindowInvalid,
+    SpecialViewActive,
+};
+
+enum class SamplingActionType {
+    None,
+    ApplyPalette,
+    HoldCurrent,
+    TransitionToFallback,
+};
+
+struct SamplingResult {
+    bool success{false};
+    std::optional<SpatialPalette> palette;
+    SamplingFailureReason failureReason{SamplingFailureReason::None};
+    uint64_t durationUs{0};
+    uint64_t generation{0};
+};
+
+struct SamplingDecision {
+    SamplingActionType action{SamplingActionType::None};
+    std::optional<SpatialPalette> targetPalette;
+    SamplingFailureReason reason{SamplingFailureReason::None};
+};
+
+struct SamplingLifecycleState {
+    WorkerState workerState{WorkerState::Sleeping};
+    FallbackState fallbackState{FallbackState::None};
+    std::optional<SpatialPalette> lastValidPalette;
+    uint64_t lastValidTick{0};
+    uint64_t failureStartTick{0};
+    uint64_t fallbackTransitionCount{0};
+    SamplingFailureReason lastFailureReason{SamplingFailureReason::None};
+    uint64_t checks{0};
+    uint64_t acceptedChanges{0};
+    uint64_t failures{0};
+    uint64_t totalDurationUs{0};
+    uint64_t maxDurationUs{0};
+
+    void Reset() {
+        workerState = WorkerState::Sleeping;
+        fallbackState = FallbackState::None;
+        lastValidPalette = std::nullopt;
+        lastValidTick = 0;
+        failureStartTick = 0;
+        fallbackTransitionCount = 0;
+        lastFailureReason = SamplingFailureReason::None;
+        checks = 0;
+        acceptedChanges = 0;
+        failures = 0;
+        totalDurationUs = 0;
+        maxDurationUs = 0;
+    }
+};
+
+struct MonitorSamplingDiagnostics {
+    Scene scene{Scene::Desktop};
+    VisualMode mode{VisualMode::FullBar};
+    RECT sourceRect{};
+    uint64_t sampleAgeMs{0};
+    std::optional<SpatialPalette> paletteStops;
+    WorkerState workerState{WorkerState::Sleeping};
+    FallbackState fallbackState{FallbackState::None};
+    SamplingFailureReason failureReason{SamplingFailureReason::None};
+    uint64_t checks{0};
+    uint64_t acceptedChanges{0};
+    uint64_t failures{0};
+    uint64_t totalDurationUs{0};
+    uint64_t maxDurationUs{0};
+};
+
+inline SamplingDecision EvaluateSamplingLifecycle(
+    SamplingLifecycleState& state,
+    const SamplingResult& result,
+    uint64_t nowTicks,
+    int gracePeriodMs = kSamplingGracePeriodDefaultMs,
+    const std::optional<SpatialPalette>& fallbackPalette = std::nullopt,
+    std::optional<uint64_t> currentGeneration = std::nullopt) {
+    if (currentGeneration.has_value() && result.generation != 0 &&
+        result.generation != *currentGeneration) {
+        return SamplingDecision{SamplingActionType::None, std::nullopt,
+                                SamplingFailureReason::StaleGeneration};
+    }
+
+    state.checks++;
+    state.totalDurationUs += result.durationUs;
+    if (result.durationUs > state.maxDurationUs) {
+        state.maxDurationUs = result.durationUs;
+    }
+
+    if (result.success && result.palette.has_value()) {
+        state.workerState = WorkerState::Active;
+        state.fallbackState = FallbackState::None;
+        state.lastValidTick = nowTicks;
+        state.lastValidPalette = result.palette;
+        state.failureStartTick = 0;
+        state.lastFailureReason = SamplingFailureReason::None;
+        state.acceptedChanges++;
+        return SamplingDecision{SamplingActionType::ApplyPalette, result.palette,
+                                SamplingFailureReason::None};
+    }
+
+    state.failures++;
+    state.lastFailureReason = result.failureReason;
+    if (state.failureStartTick == 0) {
+        state.failureStartTick = nowTicks;
+    }
+
+    uint64_t elapsedFailure = nowTicks >= state.failureStartTick
+                                  ? (nowTicks - state.failureStartTick)
+                                  : 0;
+
+    if (elapsedFailure <= static_cast<uint64_t>(gracePeriodMs)) {
+        state.workerState = WorkerState::GracePeriod;
+        state.fallbackState = FallbackState::GracePeriod;
+        return SamplingDecision{SamplingActionType::HoldCurrent,
+                                state.lastValidPalette, result.failureReason};
+    }
+
+    state.workerState = WorkerState::Fallback;
+    if (state.fallbackState != FallbackState::InFallback) {
+        state.fallbackState = FallbackState::InFallback;
+        state.fallbackTransitionCount++;
+        return SamplingDecision{SamplingActionType::TransitionToFallback,
+                                fallbackPalette, result.failureReason};
+    }
+
+    return SamplingDecision{SamplingActionType::None, std::nullopt,
+                            result.failureReason};
+}
+
+inline MonitorSamplingDiagnostics GetMonitorDiagnostics(
+    const SamplingLifecycleState& state,
+    Scene scene,
+    VisualMode mode,
+    const RECT& sourceRect,
+    uint64_t nowTicks) {
+    MonitorSamplingDiagnostics diag{};
+    diag.scene = scene;
+    diag.mode = mode;
+    diag.sourceRect = sourceRect;
+    diag.sampleAgeMs = (state.lastValidTick && nowTicks >= state.lastValidTick)
+                           ? (nowTicks - state.lastValidTick)
+                           : 0;
+    diag.paletteStops = state.lastValidPalette;
+    diag.workerState = state.workerState;
+    diag.fallbackState = state.fallbackState;
+    diag.failureReason = state.lastFailureReason;
+    diag.checks = state.checks;
+    diag.acceptedChanges = state.acceptedChanges;
+    diag.failures = state.failures;
+    diag.totalDurationUs = state.totalDurationUs;
+    diag.maxDurationUs = state.maxDurationUs;
+    return diag;
+}
+
 }  // namespace adaptive_taskbar_morph
 
 #ifndef ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
@@ -1863,7 +2041,7 @@ struct Settings {
     adaptive_taskbar_morph::AnimationPolicy animationPolicy{adaptive_taskbar_morph::AnimationPolicy::FollowWindows};
     bool enabledAnimation{true};
     int animationDurationMs{260};
-    int captureGracePeriodMs{3000};
+    int captureGracePeriodMs{adaptive_taskbar_morph::kSamplingGracePeriodDefaultMs};
     int desktopTopInset{0};
     int desktopBottomInset{4};
     int desktopCornerRadius{10};
@@ -4088,6 +4266,10 @@ std::mutex g_fallbackProbeMutex;
 std::unordered_map<HMONITOR, adaptive_taskbar_morph::FallbackProbeState>
     g_fallbackProbeStates;
 
+std::mutex g_samplingLifecycleMutex;
+std::unordered_map<HMONITOR, adaptive_taskbar_morph::SamplingLifecycleState>
+    g_samplingLifecycleStates;
+
 std::optional<AdaptiveColorTriplet> SampleAdaptiveColors(
     const adaptive_taskbar_morph::AdaptiveSampleRequest& request,
     const Settings& settings,
@@ -4309,19 +4491,54 @@ void RequestAdaptiveSnapshot(
     }
 }
 
+adaptive_taskbar_morph::SceneTopLineStyle GetSceneTopLineStyle(
+    const Settings& settings,
+    adaptive_taskbar_morph::Scene scene) {
+    switch (scene) {
+        case adaptive_taskbar_morph::Scene::Desktop:
+            return settings.desktopTopLineStyle;
+        case adaptive_taskbar_morph::Scene::Windowed:
+            return settings.windowedTopLineStyle;
+        case adaptive_taskbar_morph::Scene::Maximized:
+            return settings.maximizedTopLineStyle;
+    }
+    return adaptive_taskbar_morph::SceneTopLineStyle::UseGlobal;
+}
+
+adaptive_taskbar_morph::TopLineStyle GetEffectiveTopLineStyle(
+    HMONITOR monitor,
+    const Settings& settings) {
+    auto scene = GetEffectiveScene(monitor);
+    return adaptive_taskbar_morph::ResolveTopLineStyle(
+        settings.topLineStyle, GetSceneTopLineStyle(settings, scene));
+}
+
+bool IsMonitorAdaptiveConsumer(HMONITOR monitor, const Settings& settings) {
+    if (!settings.adaptiveColor) {
+        return false;
+    }
+    auto scene = GetEffectiveScene(monitor);
+    auto mode = adaptive_taskbar_morph::ResolveVisualMode(
+        settings.preset, scene, GetSceneModeSetting(settings, scene));
+    auto lineStyle = adaptive_taskbar_morph::ResolveTopLineStyle(
+        settings.topLineStyle, GetSceneTopLineStyle(settings, scene));
+    bool isAutoForeground =
+        settings.foregroundOverride ==
+        adaptive_taskbar_morph::ForegroundDiagnosticOverride::Automatic;
+    return adaptive_taskbar_morph::UsesAdaptiveInput(
+        mode, lineStyle, isAutoForeground, settings.adaptiveColor);
+}
+
 std::optional<adaptive_taskbar_morph::AdaptiveSampleRequest>
 GetAdaptiveSampleRequest(
     HMONITOR monitor,
     const Settings& settings,
     unsigned reason = 0) {
-    if (!monitor || !settings.adaptiveColor) {
+    if (!monitor || !settings.adaptiveColor || !IsMonitorAdaptiveConsumer(monitor, settings)) {
         return std::nullopt;
     }
 
     auto mode = GetVisualMode(monitor, settings);
-    if (mode != adaptive_taskbar_morph::VisualMode::FullBar) {
-        return std::nullopt;
-    }
 
     MONITORINFO monitorInfo{};
     monitorInfo.cbSize = sizeof(monitorInfo);
@@ -4391,7 +4608,7 @@ bool HasActiveAdaptiveConsumer(const Settings& settings) {
     if (!g_visuals.empty()) {
         for (const auto& visual : g_visuals) {
             if (visual && visual->monitor &&
-                UsesAdaptiveFullBar(visual->monitor, settings)) {
+                IsMonitorAdaptiveConsumer(visual->monitor, settings)) {
                 return true;
             }
         }
@@ -4400,7 +4617,7 @@ bool HasActiveAdaptiveConsumer(const Settings& settings) {
         HMONITOR mon = primary
             ? MonitorFromWindow(primary, MONITOR_DEFAULTTOPRIMARY)
             : nullptr;
-        if (mon && UsesAdaptiveFullBar(mon, settings)) {
+        if (mon && IsMonitorAdaptiveConsumer(mon, settings)) {
             return true;
         }
     }
@@ -4466,7 +4683,9 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
     while (!g_unloading) {
         auto settings = GetSettingsSnapshot();
         bool polling = HasActiveAdaptiveConsumer(settings);
-        DWORD waitMilliseconds = polling ? 1000 : INFINITE;
+        DWORD waitMilliseconds = polling
+            ? static_cast<DWORD>(adaptive_taskbar_morph::kSamplingPeriodicIntervalMs)
+            : INFINITE;
         uint64_t settleDueTick =
             g_snapshotSettleDueTick.load(std::memory_order_acquire);
         if (settleDueTick) {
@@ -4573,7 +4792,7 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
         }
 
         for (HMONITOR monitor : monitors) {
-            if (!UsesAdaptiveFullBar(monitor, settings)) {
+            if (!IsMonitorAdaptiveConsumer(monitor, settings)) {
                 continue;
             }
             auto request = GetAdaptiveSampleRequest(monitor, settings, reasons);
@@ -4596,14 +4815,11 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
                 LogAdaptivePerformance(L"periodic");
             }
 
-            if (!sampled) {
-                continue;
-            }
-
+            uint64_t currentGen =
+                g_snapshotRequestGeneration.load(std::memory_order_acquire);
             bool stale =
-                g_snapshotRequestGeneration.load(std::memory_order_acquire) !=
-                    requestGeneration ||
-                !UsesAdaptiveFullBar(monitor, settings) ||
+                currentGen != requestGeneration ||
+                !IsMonitorAdaptiveConsumer(monitor, settings) ||
                 IsSpecialViewActive();
             if (request->requiresForegroundValidation && request->window) {
                 if (GetForegroundWindow() != request->window) {
@@ -4611,6 +4827,64 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
                 }
             }
             if (stale) {
+                continue;
+            }
+
+            uint64_t nowTicks = GetTickCount64();
+            adaptive_taskbar_morph::SamplingResult sampResult{};
+            sampResult.durationUs = elapsedMicroseconds;
+            sampResult.generation = requestGeneration;
+            if (sampled.has_value()) {
+                sampResult.success = true;
+                sampResult.palette = adaptive_taskbar_morph::SpatialPalette{
+                    adaptive_taskbar_morph::RgbColor{sampled->left.R, sampled->left.G, sampled->left.B},
+                    adaptive_taskbar_morph::RgbColor{sampled->center.R, sampled->center.G, sampled->center.B},
+                    adaptive_taskbar_morph::RgbColor{sampled->right.R, sampled->right.G, sampled->right.B}
+                };
+            } else {
+                sampResult.success = false;
+                sampResult.failureReason =
+                    adaptive_taskbar_morph::SamplingFailureReason::CaptureFailed;
+            }
+
+            adaptive_taskbar_morph::SpatialPalette fallbackPalette{
+                adaptive_taskbar_morph::RgbColor{settings.fallbackColor.R, settings.fallbackColor.G, settings.fallbackColor.B},
+                adaptive_taskbar_morph::RgbColor{settings.fallbackColor.R, settings.fallbackColor.G, settings.fallbackColor.B},
+                adaptive_taskbar_morph::RgbColor{settings.fallbackColor.R, settings.fallbackColor.G, settings.fallbackColor.B}
+            };
+
+            adaptive_taskbar_morph::SamplingDecision decision;
+            {
+                std::lock_guard lock(g_samplingLifecycleMutex);
+                auto& lifeState = g_samplingLifecycleStates[monitor];
+                decision = adaptive_taskbar_morph::EvaluateSamplingLifecycle(
+                    lifeState, sampResult, nowTicks, settings.captureGracePeriodMs,
+                    fallbackPalette, currentGen);
+            }
+
+            if (decision.action == adaptive_taskbar_morph::SamplingActionType::HoldCurrent) {
+                RuntimeTrace(
+                    L"Adaptive sampling hold grace monitor=%p elapsedUs=%llu",
+                    monitor, static_cast<unsigned long long>(elapsedMicroseconds));
+                continue;
+            }
+
+            if (decision.action == adaptive_taskbar_morph::SamplingActionType::TransitionToFallback) {
+                AdaptiveColorTriplet fallbackColors{};
+                fallbackColors.left = settings.fallbackColor;
+                fallbackColors.center = settings.fallbackColor;
+                fallbackColors.right = settings.fallbackColor;
+                fallbackColors.base = settings.fallbackColor;
+                fallbackColors.generation = ++generation;
+                g_snapshotApplications.fetch_add(1, std::memory_order_relaxed);
+                RuntimeTrace(
+                    L"Adaptive fallback transition applied monitor=%p reason=%d",
+                    monitor, static_cast<int>(decision.reason));
+                PostAdaptiveColors(monitor, fallbackColors);
+                continue;
+            }
+
+            if (decision.action != adaptive_taskbar_morph::SamplingActionType::ApplyPalette || !sampled) {
                 continue;
             }
 
@@ -4649,7 +4923,7 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
                 sampled->base.G, sampled->base.B, sampled->left.R,
                 sampled->left.G, sampled->left.B, sampled->center.R,
                 sampled->center.G, sampled->center.B, sampled->right.R,
-                sampled->right.G, sampled->right.B,
+                sampled->right.B,
                 static_cast<unsigned long long>(elapsedMicroseconds));
             PostAdaptiveColors(monitor, *sampled);
         }
@@ -6683,6 +6957,10 @@ void Wh_ModUninit() {
     {
         std::lock_guard lock(g_fallbackProbeMutex);
         g_fallbackProbeStates.clear();
+    }
+    {
+        std::lock_guard lock(g_samplingLifecycleMutex);
+        g_samplingLifecycleStates.clear();
     }
     CloseRuntimeTrace();
 }

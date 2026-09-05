@@ -148,3 +148,7 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) `
     -Force | Out-Null
 $lines | Set-Content -LiteralPath $outputPath -Encoding UTF8
 $lines
+
+if (-not $traceStayedIdle) {
+    throw "Performance check failed: Runtime trace did not stay idle during idle scene."
+}
