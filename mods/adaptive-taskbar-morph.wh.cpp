@@ -671,7 +671,9 @@ constexpr TopLineStyle ResolveEffectiveTopLineStyle(
     VisualMode mode,
     TopLineStyle globalStyle,
     SceneTopLineStyle sceneOverride) {
-    if (mode == VisualMode::WindowsDefault) {
+    if (mode == VisualMode::WindowsDefault ||
+        mode == VisualMode::Capsules ||
+        mode == VisualMode::Transparent) {
         return TopLineStyle::None;
     }
     return ResolveTopLineStyle(globalStyle, sceneOverride);
@@ -680,7 +682,9 @@ constexpr TopLineStyle ResolveEffectiveTopLineStyle(
 constexpr TopLineStyle ResolveEffectiveTopLineStyle(
     VisualMode mode,
     TopLineStyle resolvedStyle) {
-    if (mode == VisualMode::WindowsDefault) {
+    if (mode == VisualMode::WindowsDefault ||
+        mode == VisualMode::Capsules ||
+        mode == VisualMode::Transparent) {
         return TopLineStyle::None;
     }
     return resolvedStyle;
@@ -748,7 +752,9 @@ constexpr bool UsesAdaptiveBackground(VisualMode mode, bool isFullBarAdaptive = 
 }
 
 constexpr bool UsesAdaptiveLine(TopLineStyle style, VisualMode mode) {
-    if (mode == VisualMode::WindowsDefault) {
+    if (mode == VisualMode::WindowsDefault ||
+        mode == VisualMode::Capsules ||
+        mode == VisualMode::Transparent) {
         return false;
     }
     return style == TopLineStyle::Adaptive || style == TopLineStyle::AdaptiveGlow;
@@ -1960,6 +1966,142 @@ class ContrastController {
     double m_lastWorstContrast{1.0};
 };
 
+constexpr bool ResolveAnimationsEnabled(AnimationPolicy policy,
+                                        bool windowsAnimationsEnabled) {
+    switch (policy) {
+        case AnimationPolicy::Always:
+            return true;
+        case AnimationPolicy::Off:
+            return false;
+        case AnimationPolicy::FollowWindows:
+        default:
+            return windowsAnimationsEnabled;
+    }
+}
+
+constexpr int ResolveTransitionDurationMs(AnimationPolicy policy,
+                                         bool windowsAnimationsEnabled,
+                                         int configuredDurationMs,
+                                         int defaultDurationMs = 260) {
+    if (!ResolveAnimationsEnabled(policy, windowsAnimationsEnabled)) {
+        return 0;
+    }
+    if (configuredDurationMs <= 0) {
+        return defaultDurationMs;
+    }
+    return ClampTransitionDuration(configuredDurationMs, defaultDurationMs);
+}
+
+constexpr double SmoothstepProgress(double linearProgress) {
+    double progress = std::clamp(linearProgress, 0.0, 1.0);
+    return progress * progress * (3.0 - 2.0 * progress);
+}
+
+struct TransitionTimeline {
+    double durationMs{260.0};
+    double elapsedMs{0.0};
+
+    constexpr double Progress() const {
+        if (durationMs <= 0.0) {
+            return 1.0;
+        }
+        return std::clamp(elapsedMs / durationMs, 0.0, 1.0);
+    }
+
+    constexpr double EasedProgress() const {
+        return SmoothstepProgress(Progress());
+    }
+
+    constexpr bool IsComplete() const {
+        return Progress() >= 1.0;
+    }
+};
+
+struct CoordinatedTransitionTarget {
+    SpatialPalette palette{};
+    double opacity{1.0};
+    TopLineStyle lineStyle{TopLineStyle::Neutral};
+    ForegroundTone foregroundTone{ForegroundTone::Light};
+    uint64_t generation{0};
+};
+
+class CoordinatedTransitionTimeline {
+   public:
+    constexpr CoordinatedTransitionTimeline() = default;
+
+    void Reset(const CoordinatedTransitionTarget& initial) {
+        current = initial;
+        from = initial;
+        target = initial;
+        timeline = TransitionTimeline{.durationMs = 0.0, .elapsedMs = 0.0};
+        isTransitioning = false;
+    }
+
+    bool Retarget(const CoordinatedTransitionTarget& next, double durationMs) {
+        if (next.generation < target.generation) {
+            return false;
+        }
+        if (isTransitioning) {
+            current = SampleCurrent(timeline.EasedProgress());
+        }
+        from = current;
+        target = next;
+        timeline.durationMs = durationMs;
+        timeline.elapsedMs = 0.0;
+        if (durationMs <= 0.0) {
+            current = target;
+            isTransitioning = false;
+            return true;
+        }
+        isTransitioning = true;
+        current = SampleCurrent(timeline.EasedProgress());
+        return true;
+    }
+
+    void Advance(double elapsedIncrementMs) {
+        if (!isTransitioning) {
+            return;
+        }
+        timeline.elapsedMs += elapsedIncrementMs;
+        double progress = timeline.EasedProgress();
+        current = SampleCurrent(progress);
+        if (timeline.IsComplete()) {
+            current = target;
+            isTransitioning = false;
+        }
+    }
+
+    constexpr const CoordinatedTransitionTarget& CurrentState() const {
+        return current;
+    }
+
+    constexpr const CoordinatedTransitionTarget& Target() const {
+        return target;
+    }
+
+    constexpr bool IsTransitioning() const {
+        return isTransitioning;
+    }
+
+   private:
+    CoordinatedTransitionTarget SampleCurrent(double progress) const {
+        double p = std::clamp(progress, 0.0, 1.0);
+        return CoordinatedTransitionTarget{
+            .palette = InterpolateSpatialPalette(from.palette, target.palette, p),
+            .opacity = from.opacity + (target.opacity - from.opacity) * p,
+            .lineStyle = (p >= 1.0) ? target.lineStyle : from.lineStyle,
+            .foregroundTone = (p >= 0.5) ? target.foregroundTone : from.foregroundTone,
+            .generation = target.generation,
+        };
+    }
+
+    CoordinatedTransitionTarget current{};
+    CoordinatedTransitionTarget from{};
+    CoordinatedTransitionTarget target{};
+    TransitionTimeline timeline{};
+    bool isTransitioning{false};
+};
+
 }  // namespace adaptive_taskbar_morph
 
 #ifndef ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
@@ -2447,6 +2589,26 @@ Settings GetSettingsSnapshot() {
     return g_settings;
 }
 
+inline bool QueryWindowsAnimationsEnabled() {
+    BOOL clientAnimations = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &clientAnimations, 0)) {
+        return clientAnimations != FALSE;
+    }
+    return true;
+}
+
+inline bool IsAnimationAllowed(const Settings& settings) {
+    bool winAnim = QueryWindowsAnimationsEnabled();
+    return adaptive_taskbar_morph::ResolveAnimationsEnabled(
+        settings.animationPolicy, winAnim);
+}
+
+inline int GetEffectiveAnimationDurationMs(const Settings& settings) {
+    bool winAnim = QueryWindowsAnimationsEnabled();
+    return adaptive_taskbar_morph::ResolveTransitionDurationMs(
+        settings.animationPolicy, winAnim, settings.animationDurationMs);
+}
+
 bool IsDebugLoggingEnabled() {
     std::lock_guard lock(g_settingsMutex);
     return g_settings.debugLogging;
@@ -2528,7 +2690,7 @@ void LoadSettings() {
     bool hasLegacyEnableAnimation = (animationPolicy == nullptr || *animationPolicy == L'\0');
     g_settings.animationPolicy = adaptive_taskbar_morph::ParseAnimationPolicyWithLegacyFallback(
         animationPolicy, hasLegacyEnableAnimation, legacyEnableAnimation != 0);
-    g_settings.enabledAnimation = (g_settings.animationPolicy != adaptive_taskbar_morph::AnimationPolicy::Off);
+    g_settings.enabledAnimation = IsAnimationAllowed(g_settings);
     Wh_FreeStringSetting(animationPolicy);
 
     int rawDuration = Wh_GetIntSetting(L"behavior.animationDurationMs");
@@ -2992,8 +3154,7 @@ constexpr bool SameRgb(winrt::Windows::UI::Color first,
 }
 
 constexpr double SmoothstepAdaptiveProgress(double linearProgress) {
-    double progress = std::clamp(linearProgress, 0.0, 1.0);
-    return progress * progress * (3.0 - 2.0 * progress);
+    return adaptive_taskbar_morph::SmoothstepProgress(linearProgress);
 }
 
 constexpr winrt::Windows::UI::Color InterpolateAdaptiveColor(
@@ -3142,6 +3303,16 @@ class MorphingGlassBrush
             return;
         }
 
+        int durationMs = GetEffectiveAnimationDurationMs(GetSettingsSnapshot());
+        if (durationMs <= 0) {
+            ApplyDisplayedColors(next);
+            adaptiveAnimationRunning = false;
+            StopAdaptiveTimer(false);
+            LogAdaptiveSettled(next);
+            return;
+        }
+
+        animationDurationMs = static_cast<double>(durationMs);
         animationFrom = from;
         animationStarted = now;
         adaptiveAnimationRunning = true;
@@ -3257,15 +3428,13 @@ class MorphingGlassBrush
             StopAdaptiveTimer(false);
             return;
         }
-        constexpr double kAnimationDurationMilliseconds = 420.0;
+        double duration = animationDurationMs > 0.0 ? animationDurationMs : 260.0;
         double elapsedMilliseconds =
             std::chrono::duration<double, std::milli>(
                 now - animationStarted)
                 .count();
         double linearProgress =
-            std::clamp(elapsedMilliseconds /
-                           kAnimationDurationMilliseconds,
-                       0.0, 1.0);
+            std::clamp(elapsedMilliseconds / duration, 0.0, 1.0);
         ApplyAdaptiveAnimationFrame(
             SmoothstepAdaptiveProgress(linearProgress));
         if (linearProgress >= 1.0) {
@@ -3361,6 +3530,7 @@ class MorphingGlassBrush
     AdaptiveColorTriplet displayedColors{};
     AdaptiveColorTriplet animationFrom{};
     std::chrono::steady_clock::time_point animationStarted{};
+    double animationDurationMs{260.0};
     bool adaptiveAnimationRunning = false;
     DispatcherTimer adaptiveAnimationTimer{nullptr};
     winrt::event_token adaptiveAnimationTimerToken{};
@@ -3466,12 +3636,27 @@ class FullBarGradientController
             return;
         }
 
+        int durationMs = GetEffectiveAnimationDurationMs(GetSettingsSnapshot());
+        if (durationMs <= 0) {
+            ApplyDisplayedColors(next);
+            adaptiveAnimationRunning = false;
+            StopAdaptiveTimer();
+            LogAdaptiveSettled(next);
+            return;
+        }
+
+        animationDurationMs = static_cast<double>(durationMs);
         animationFrom = from;
         animationStarted = now;
         adaptiveAnimationRunning = true;
         EnsureAdaptiveTimer();
         ApplyAdaptiveAnimationFrame(0.0);
         adaptiveAnimationTimer.Start();
+    }
+
+    void SetOnFrameUpdated(
+        std::function<void(const AdaptiveColorTriplet&)> callback) {
+        onFrameUpdated = std::move(callback);
     }
 
    private:
@@ -3504,6 +3689,9 @@ class FullBarGradientController
         leftStop.Color(colors.left);
         centerStop.Color(colors.center);
         rightStop.Color(colors.right);
+        if (onFrameUpdated) {
+            onFrameUpdated(colors);
+        }
     }
 
     void ApplyAdaptiveAnimationFrame(double easedProgress) {
@@ -3524,15 +3712,13 @@ class FullBarGradientController
             return;
         }
 
-        constexpr double kAnimationDurationMilliseconds = 420.0;
+        double duration = animationDurationMs > 0.0 ? animationDurationMs : 260.0;
         double elapsedMilliseconds =
             std::chrono::duration<double, std::milli>(
                 now - animationStarted)
                 .count();
         double linearProgress =
-            std::clamp(elapsedMilliseconds /
-                           kAnimationDurationMilliseconds,
-                       0.0, 1.0);
+            std::clamp(elapsedMilliseconds / duration, 0.0, 1.0);
         ApplyAdaptiveAnimationFrame(
             SmoothstepAdaptiveProgress(linearProgress));
         if (linearProgress >= 1.0) {
@@ -3563,7 +3749,9 @@ class FullBarGradientController
     AdaptiveColorTriplet displayedColors{};
     AdaptiveColorTriplet animationFrom{};
     std::chrono::steady_clock::time_point animationStarted{};
+    double animationDurationMs{260.0};
     bool adaptiveAnimationRunning = false;
+    std::function<void(const AdaptiveColorTriplet&)> onFrameUpdated{nullptr};
     DispatcherTimer adaptiveAnimationTimer{nullptr};
     winrt::event_token adaptiveAnimationTimerToken{};
     bool adaptiveAnimationTimerRegistered = false;
@@ -3876,11 +4064,37 @@ bool IsWindowCandidate(HWND hWnd, const Settings& settings) {
             taskbarThread, std::memory_order_release);
     }
     DWORD processId = 0;
-    if (GetWindowThreadProcessId(hWnd, &processId) == taskbarThread ||
+    DWORD threadId = GetWindowThreadProcessId(hWnd, &processId);
+    if (threadId == taskbarThread ||
         !IsWindowVisible(hWnd) || IsWindowCloaked(hWnd) || IsIconic(hWnd) ||
-        (GetWindowLong(hWnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) ||
         hWnd == GetShellWindow() || GetProp(hWnd, L"DesktopWindow")) {
         return false;
+    }
+
+    LONG_PTR exStyle = GetWindowLongPtrW(hWnd, GWL_EXSTYLE);
+    if ((exStyle & WS_EX_NOACTIVATE) || (exStyle & WS_EX_TOOLWINDOW)) {
+        return false;
+    }
+
+    DWORD taskbarProcessId = 0;
+    if (primaryTaskbar) {
+        GetWindowThreadProcessId(primaryTaskbar, &taskbarProcessId);
+    }
+    WCHAR className[64]{};
+    if (GetClassNameW(hWnd, className, ARRAYSIZE(className))) {
+        if (taskbarProcessId && processId == taskbarProcessId) {
+            // Windows belonging to the explorer.exe process are shell UI (taskbars,
+            // thumbnail popups, flyouts, jump lists), EXCEPT real file manager folder windows.
+            if (_wcsicmp(className, L"CabinetWClass") != 0 &&
+                _wcsicmp(className, L"ExploreWClass") != 0) {
+                return false;
+            }
+        }
+        if (_wcsicmp(className, L"LivePreview") == 0 ||
+            _wcsicmp(className, L"TaskListThumbnailWnd") == 0 ||
+            _wcsicmp(className, L"TaskListOverlayWnd") == 0) {
+            return false;
+        }
     }
 
     HWND parent = GetAncestor(hWnd, GA_PARENT);
@@ -3888,11 +4102,6 @@ bool IsWindowCandidate(HWND hWnd, const Settings& settings) {
         return false;
     }
 
-    WCHAR className[64];
-    if (GetClassName(hWnd, className, ARRAYSIZE(className)) &&
-        _wcsicmp(className, L"LivePreview") == 0) {
-        return false;
-    }
     return !IsWindowExcluded(hWnd, settings);
 }
 
@@ -4930,13 +5139,13 @@ void PostAdaptiveColors(HMONITOR monitor,
                                 effectivePalette.right.g,
                                 effectivePalette.right.b};
                             state->fullBrushController->SetAdaptiveColors(effectiveColors);
-                        }
-
-                        if (state->topLineBrush) {
-                            UpdateLineBrushStops(state, effectivePalette);
-                        }
-                        if (state->topGlowBrush) {
-                            UpdateGlowBrushStops(state, effectivePalette);
+                        } else {
+                            if (state->topLineBrush) {
+                                UpdateLineBrushStops(state, effectivePalette);
+                            }
+                            if (state->topGlowBrush) {
+                                UpdateGlowBrushStops(state, effectivePalette);
+                            }
                         }
                         if (state->topNeutralBrush && decision.tone.has_value()) {
                             auto neutralColor = adaptive_taskbar_morph::ResolveNeutralLineColor(*decision.tone);
@@ -5570,12 +5779,12 @@ void RestoreVisualOnUiThread(
 void AddOpacityAnimation(wuxa::Storyboard const& storyboard,
                          DependencyObject const& target,
                          double from,
-                         double to) {
+                         double to,
+                         int durationMs) {
     wuxa::DoubleAnimation animation;
     animation.From(from);
     animation.To(to);
-    animation.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(
-        GetSettingsSnapshot().animationDurationMs)));
+    animation.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(durationMs)));
     wuxa::CubicEase easing;
     easing.EasingMode(wuxa::EasingMode::EaseOut);
     animation.EasingFunction(easing);
@@ -5656,7 +5865,9 @@ void ApplyTopLineState(
         return;
     }
 
-    if (mode == VisualMode::WindowsDefault) {
+    if (mode == VisualMode::WindowsDefault ||
+        mode == VisualMode::Capsules ||
+        mode == VisualMode::Transparent) {
         line.Visibility(Visibility::Collapsed);
         if (glow) {
             glow.Visibility(Visibility::Collapsed);
@@ -5930,8 +6141,8 @@ bool ApplyVisualStateOnUiThread(
 
     ApplyTopLineState(state, mode, settings);
 
-    bool doAnimation = animate && settings.enabledAnimation &&
-                       settings.animationDurationMs > 0;
+    int effectiveDuration = GetEffectiveAnimationDurationMs(settings);
+    bool doAnimation = animate && effectiveDuration > 0;
     if (!doAnimation) {
         state->rootBrush.Opacity(localTarget);
         state->rootBorderBrush.Opacity(localTarget);
@@ -5954,15 +6165,15 @@ bool ApplyVisualStateOnUiThread(
 
     wuxa::Storyboard storyboard;
     AddOpacityAnimation(storyboard, state->rootBrush,
-                        state->rootBrush.Opacity(), localTarget);
+                        state->rootBrush.Opacity(), localTarget, effectiveDuration);
     AddOpacityAnimation(storyboard, state->rootBorderBrush,
-                        state->rootBorderBrush.Opacity(), localTarget);
+                        state->rootBorderBrush.Opacity(), localTarget, effectiveDuration);
     AddOpacityAnimation(storyboard, state->trayBrush,
-                        state->trayBrush.Opacity(), localTarget);
+                        state->trayBrush.Opacity(), localTarget, effectiveDuration);
     AddOpacityAnimation(storyboard, state->trayBorderBrush,
-                        state->trayBorderBrush.Opacity(), localTarget);
+                        state->trayBorderBrush.Opacity(), localTarget, effectiveDuration);
     if (full) {
-        AddOpacityAnimation(storyboard, full, full.Opacity(), fullTarget);
+        AddOpacityAnimation(storyboard, full, full.Opacity(), fullTarget, effectiveDuration);
     } else {
         ApplyNativeBackdrop(state->taskbarWnd, fullBar);
         state->nativeFallbackActive = fullBar;
@@ -5973,7 +6184,7 @@ bool ApplyVisualStateOnUiThread(
             return false;
         }
         AddOpacityAnimation(
-            storyboard, stockFull, stockFull.Opacity(), stockFullTarget);
+            storyboard, stockFull, stockFull.Opacity(), stockFullTarget, effectiveDuration);
     }
     state->storyboard = storyboard;
     state->appliedMode = mode;
@@ -6531,6 +6742,25 @@ bool ConfigureVisualStateOnUiThread(
             settings.maximizedTintColor, settings.adaptiveColor);
         state->fullBrush = adaptiveBrush.brush;
         state->fullBrushController = std::move(adaptiveBrush.controller);
+        if (state->fullBrushController) {
+            std::weak_ptr<TaskbarVisualState> weakVisual = state;
+            state->fullBrushController->SetOnFrameUpdated(
+                [weakVisual](const AdaptiveColorTriplet& current) {
+                    if (auto s = weakVisual.lock()) {
+                        adaptive_taskbar_morph::SpatialPalette framePalette{
+                            .left = {current.left.R, current.left.G, current.left.B},
+                            .center = {current.center.R, current.center.G, current.center.B},
+                            .right = {current.right.R, current.right.G, current.right.B},
+                        };
+                        if (s->topLineBrush) {
+                            UpdateLineBrushStops(s, framePalette);
+                        }
+                        if (s->topGlowBrush) {
+                            UpdateGlowBrushStops(s, framePalette);
+                        }
+                    }
+                });
+        }
         RuntimeTrace(
             L"Full bar XAML brush adaptive=%d controller=%d monitor=%p",
             settings.adaptiveColor, !!state->fullBrushController,
@@ -7258,12 +7488,51 @@ void CALLBACK WinEventProc(HWINEVENTHOOK,
 
 void CALLBACK PeekEventProc(HWINEVENTHOOK,
                             DWORD event,
-                            HWND,
+                            HWND hWnd,
                             LONG,
                             LONG,
                             DWORD,
                             DWORD) {
     bool entering = event == EVENT_SYSTEM_PEEKSTART;
+    if (entering) {
+        // If peek is associated with a specific window (such as hovering a taskbar thumbnail
+        // to preview an application window/tab), this is an app thumbnail preview, NOT a desktop peek.
+        // It must NOT force Scene::Desktop (which would collapse the taskbar into capsules).
+        if (hWnd && hWnd != GetDesktopWindow() && hWnd != GetShellWindow() &&
+            !IsTaskbarWindow(hWnd)) {
+            UpdateSpecialViewReason(kSpecialViewPeek, false);
+            return;
+        }
+
+        // Furthermore, check cursor position: if the cursor is not in the "Show Desktop" corner,
+        // the user is hovering over taskbar buttons or thumbnails, NOT peeking at the desktop.
+        POINT pt{};
+        if (GetCursorPos(&pt)) {
+            HWND taskbar = FindPrimaryTaskbar();
+            RECT tbRect{};
+            if (taskbar && GetWindowRect(taskbar, &tbRect)) {
+                bool inShowDesktopCorner =
+                    (pt.x >= tbRect.right - 24) &&
+                    (pt.y >= tbRect.top) && (pt.y <= tbRect.bottom);
+                if (!inShowDesktopCorner) {
+                    UpdateSpecialViewReason(kSpecialViewPeek, false);
+                    return;
+                }
+            } else {
+                HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO mi{sizeof(mi)};
+                if (GetMonitorInfoW(mon, &mi)) {
+                    bool inShowDesktopCorner =
+                        (pt.x >= mi.rcMonitor.right - 24) &&
+                        (pt.y >= mi.rcMonitor.bottom - 52);
+                    if (!inShowDesktopCorner) {
+                        UpdateSpecialViewReason(kSpecialViewPeek, false);
+                        return;
+                    }
+                }
+            }
+        }
+    }
     UpdateSpecialViewReason(kSpecialViewPeek, entering);
 }
 
@@ -7543,6 +7812,9 @@ void RestoreVisualOnUiThread(
     state->topNeutralBrush = nullptr;
     state->rootBrushController = nullptr;
     state->trayBrushController = nullptr;
+    if (state->fullBrushController) {
+        state->fullBrushController->SetOnFrameUpdated(nullptr);
+    }
     state->fullBrushController = nullptr;
 }
 
