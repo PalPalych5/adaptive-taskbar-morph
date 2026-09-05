@@ -1719,6 +1719,206 @@ inline MonitorSamplingDiagnostics GetMonitorDiagnostics(
     return diag;
 }
 
+// Slice 7 automatic unified foreground and contrast contracts
+inline constexpr double kMinTextContrastRatio = 4.5;
+inline constexpr double kMinGraphicContrastRatio = 3.0;
+inline constexpr double kForegroundHysteresisMargin = 0.5;
+inline constexpr RgbColor kLightForegroundRgb{255, 255, 255};
+inline constexpr RgbColor kDarkForegroundRgb{16, 18, 24};
+
+enum class ForegroundTone {
+    Light,
+    Dark,
+};
+
+enum class ForegroundOwnership {
+    DoNotOwn,
+    OwnLight,
+    OwnDark,
+};
+
+struct ForegroundChoice {
+    ForegroundOwnership ownership{ForegroundOwnership::DoNotOwn};
+    std::optional<ForegroundTone> tone;
+};
+
+struct ForegroundDecision {
+    ForegroundOwnership ownership{ForegroundOwnership::DoNotOwn};
+    std::optional<ForegroundTone> tone;
+    SpatialPalette correctedPalette{};
+    double worstStopContrast{1.0};
+};
+
+inline double CalculateRelativeLuminance(RgbColor color) {
+    return 0.2126 * SrgbChannelToLinear(color.r) +
+           0.7152 * SrgbChannelToLinear(color.g) +
+           0.0722 * SrgbChannelToLinear(color.b);
+}
+
+inline double CalculateContrastRatio(double lum1, double lum2) {
+    double lighter = std::max(lum1, lum2);
+    double darker = std::min(lum1, lum2);
+    return (lighter + 0.05) / (darker + 0.05);
+}
+
+inline double CalculateContrastRatio(RgbColor c1, RgbColor c2) {
+    return CalculateContrastRatio(CalculateRelativeLuminance(c1),
+                                  CalculateRelativeLuminance(c2));
+}
+
+inline double CalculateWorstStopContrast(const SpatialPalette& palette,
+                                        RgbColor foreground) {
+    double cLeft = CalculateContrastRatio(palette.left, foreground);
+    double cCenter = CalculateContrastRatio(palette.center, foreground);
+    double cRight = CalculateContrastRatio(palette.right, foreground);
+    return std::min({cLeft, cCenter, cRight});
+}
+
+inline RgbColor AdjustStopLuminanceForLightFg(RgbColor stop, double targetMaxLum) {
+    double lum = CalculateRelativeLuminance(stop);
+    if (lum <= targetMaxLum) {
+        return stop;
+    }
+    double factor = targetMaxLum / lum;
+    RgbColor candidate{
+        LinearChannelToSrgb(SrgbChannelToLinear(stop.r) * factor),
+        LinearChannelToSrgb(SrgbChannelToLinear(stop.g) * factor),
+        LinearChannelToSrgb(SrgbChannelToLinear(stop.b) * factor),
+    };
+    while (CalculateRelativeLuminance(candidate) > targetMaxLum) {
+        if (candidate.r > 0) candidate.r--;
+        if (candidate.g > 0) candidate.g--;
+        if (candidate.b > 0) candidate.b--;
+        if (candidate.r == 0 && candidate.g == 0 && candidate.b == 0) break;
+    }
+    return candidate;
+}
+
+inline RgbColor AdjustStopLuminanceForDarkFg(RgbColor stop, double targetMinLum) {
+    double lum = CalculateRelativeLuminance(stop);
+    if (lum >= targetMinLum) {
+        return stop;
+    }
+    double t = (targetMinLum - lum) / (1.0 - lum);
+    t = std::clamp(t, 0.0, 1.0);
+    RgbColor candidate{
+        LinearChannelToSrgb(SrgbChannelToLinear(stop.r) + (1.0 - SrgbChannelToLinear(stop.r)) * t),
+        LinearChannelToSrgb(SrgbChannelToLinear(stop.g) + (1.0 - SrgbChannelToLinear(stop.g)) * t),
+        LinearChannelToSrgb(SrgbChannelToLinear(stop.b) + (1.0 - SrgbChannelToLinear(stop.b)) * t),
+    };
+    while (CalculateRelativeLuminance(candidate) < targetMinLum) {
+        if (candidate.r < 255) candidate.r++;
+        if (candidate.g < 255) candidate.g++;
+        if (candidate.b < 255) candidate.b++;
+        if (candidate.r == 255 && candidate.g == 255 && candidate.b == 255) break;
+    }
+    return candidate;
+}
+
+inline SpatialPalette CorrectBackgroundForContrast(
+    const SpatialPalette& palette,
+    ForegroundTone targetTone,
+    double minContrast = kMinTextContrastRatio) {
+    SpatialPalette corrected = palette;
+    if (targetTone == ForegroundTone::Light) {
+        double targetMaxLum = (1.05 / minContrast) - 0.05;
+        if (targetMaxLum < 0.0) targetMaxLum = 0.0;
+        corrected.left = AdjustStopLuminanceForLightFg(palette.left, targetMaxLum);
+        corrected.center = AdjustStopLuminanceForLightFg(palette.center, targetMaxLum);
+        corrected.right = AdjustStopLuminanceForLightFg(palette.right, targetMaxLum);
+    } else {
+        double fgLum = CalculateRelativeLuminance(kDarkForegroundRgb);
+        double targetMinLum = minContrast * (fgLum + 0.05) - 0.05;
+        if (targetMinLum > 1.0) targetMinLum = 1.0;
+        corrected.left = AdjustStopLuminanceForDarkFg(palette.left, targetMinLum);
+        corrected.center = AdjustStopLuminanceForDarkFg(palette.center, targetMinLum);
+        corrected.right = AdjustStopLuminanceForDarkFg(palette.right, targetMinLum);
+    }
+    return corrected;
+}
+
+inline ForegroundDecision EvaluateForegroundChoice(
+    const SpatialPalette& palette,
+    VisualMode mode,
+    ForegroundDiagnosticOverride overrideOption,
+    std::optional<ForegroundTone> currentTone = std::nullopt) {
+    if (mode == VisualMode::WindowsDefault) {
+        return ForegroundDecision{ForegroundOwnership::DoNotOwn, std::nullopt, palette, 1.0};
+    }
+
+    double worstLight = CalculateWorstStopContrast(palette, kLightForegroundRgb);
+    double worstDark = CalculateWorstStopContrast(palette, kDarkForegroundRgb);
+
+    ForegroundTone chosenTone = ForegroundTone::Light;
+    if (overrideOption == ForegroundDiagnosticOverride::Light) {
+        chosenTone = ForegroundTone::Light;
+    } else if (overrideOption == ForegroundDiagnosticOverride::Dark) {
+        chosenTone = ForegroundTone::Dark;
+    } else if (currentTone.has_value()) {
+        if (*currentTone == ForegroundTone::Light) {
+            chosenTone = (worstDark > worstLight + kForegroundHysteresisMargin)
+                             ? ForegroundTone::Dark
+                             : ForegroundTone::Light;
+        } else {
+            chosenTone = (worstLight > worstDark + kForegroundHysteresisMargin)
+                             ? ForegroundTone::Light
+                             : ForegroundTone::Dark;
+        }
+    } else {
+        chosenTone = (worstLight >= worstDark) ? ForegroundTone::Light : ForegroundTone::Dark;
+    }
+
+    SpatialPalette corrected = palette;
+    RgbColor targetFg = (chosenTone == ForegroundTone::Light) ? kLightForegroundRgb : kDarkForegroundRgb;
+    double finalContrast = CalculateWorstStopContrast(corrected, targetFg);
+
+    if (finalContrast < kMinTextContrastRatio) {
+        corrected = CorrectBackgroundForContrast(palette, chosenTone, kMinTextContrastRatio);
+        finalContrast = CalculateWorstStopContrast(corrected, targetFg);
+    }
+
+    ForegroundOwnership ownership = (chosenTone == ForegroundTone::Light)
+                                        ? ForegroundOwnership::OwnLight
+                                        : ForegroundOwnership::OwnDark;
+
+    return ForegroundDecision{ownership, chosenTone, corrected, finalContrast};
+}
+
+class ContrastController {
+   public:
+    ContrastController() = default;
+
+    ForegroundDecision Update(
+        const SpatialPalette& palette,
+        VisualMode mode,
+        ForegroundDiagnosticOverride overrideOption) {
+        auto decision = EvaluateForegroundChoice(palette, mode, overrideOption, m_currentTone);
+        m_currentTone = decision.tone;
+        m_currentOwnership = decision.ownership;
+        m_lastCorrectedPalette = decision.correctedPalette;
+        m_lastWorstContrast = decision.worstStopContrast;
+        return decision;
+    }
+
+    void Reset() {
+        m_currentTone = std::nullopt;
+        m_currentOwnership = ForegroundOwnership::DoNotOwn;
+        m_lastCorrectedPalette = {};
+        m_lastWorstContrast = 1.0;
+    }
+
+    std::optional<ForegroundTone> CurrentTone() const { return m_currentTone; }
+    ForegroundOwnership CurrentOwnership() const { return m_currentOwnership; }
+    const SpatialPalette& LastCorrectedPalette() const { return m_lastCorrectedPalette; }
+    double LastWorstContrast() const { return m_lastWorstContrast; }
+
+   private:
+    std::optional<ForegroundTone> m_currentTone{std::nullopt};
+    ForegroundOwnership m_currentOwnership{ForegroundOwnership::DoNotOwn};
+    SpatialPalette m_lastCorrectedPalette{};
+    double m_lastWorstContrast{1.0};
+};
+
 }  // namespace adaptive_taskbar_morph
 
 #ifndef ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
@@ -1943,6 +2143,14 @@ class CapturedDependencyProperty {
         return m_propertyName ? m_propertyName : L"unknown";
     }
 
+    DependencyProperty Property() const {
+        return m_property;
+    }
+
+    winrt::weak_ref<DependencyObject> Target() const {
+        return m_target;
+    }
+
    private:
     winrt::weak_ref<DependencyObject> m_target;
     DependencyProperty m_property{nullptr};
@@ -1950,6 +2158,132 @@ class CapturedDependencyProperty {
     const wchar_t* m_propertyName = nullptr;
     adaptive_taskbar_morph::CapturedPropertyState m_state;
 };
+
+struct ForegroundTargetEntry {
+    std::wstring name;
+    std::unique_ptr<CapturedDependencyProperty> property;
+};
+
+class ForegroundTargetRegistry {
+   public:
+    ForegroundTargetRegistry() = default;
+    ~ForegroundTargetRegistry() {
+        RestoreAll();
+    }
+
+    ForegroundTargetRegistry(const ForegroundTargetRegistry&) = delete;
+    ForegroundTargetRegistry& operator=(const ForegroundTargetRegistry&) = delete;
+    ForegroundTargetRegistry(ForegroundTargetRegistry&&) = default;
+    ForegroundTargetRegistry& operator=(ForegroundTargetRegistry&&) = default;
+
+    void Clear() {
+        RestoreAll();
+        m_targets.clear();
+    }
+
+    void PruneDeadTargets() {
+        std::erase_if(m_targets, [](const ForegroundTargetEntry& entry) {
+            return !entry.property || !entry.property->Target().get();
+        });
+    }
+
+    bool RegisterTarget(
+        DependencyObject const& target,
+        DependencyProperty const& property,
+        const wchar_t* name) {
+        if (!target || !property) {
+            return false;
+        }
+
+        PruneDeadTargets();
+        void* targetAbi = winrt::get_abi(target);
+        void* propAbi = winrt::get_abi(property);
+
+        for (auto const& entry : m_targets) {
+            if (entry.property) {
+                auto existingTarget = entry.property->Target().get();
+                if (existingTarget && winrt::get_abi(existingTarget) == targetAbi &&
+                    winrt::get_abi(entry.property->Property()) == propAbi) {
+                    return true;
+                }
+            }
+        }
+
+        auto captured = std::make_unique<CapturedDependencyProperty>();
+        if (!captured->Capture(target, property, name)) {
+            return false;
+        }
+
+        ForegroundTargetEntry entry{
+            .name = name ? name : L"",
+            .property = std::move(captured),
+        };
+        m_targets.push_back(std::move(entry));
+        return true;
+    }
+
+    bool Apply(wuxm::Brush const& brush) {
+        if (!brush) {
+            return false;
+        }
+        PruneDeadTargets();
+        bool ok = true;
+        for (auto& entry : m_targets) {
+            if (entry.property && entry.property->IsSupported()) {
+                if (!entry.property->ApplyValue(brush)) {
+                    ok = false;
+                }
+            }
+        }
+        return ok;
+    }
+
+    bool RestoreAll() {
+        bool ok = true;
+        for (auto it = m_targets.rbegin(); it != m_targets.rend(); ++it) {
+            if (it->property && it->property->IsOwned()) {
+                if (!it->property->Restore()) {
+                    ok = false;
+                }
+            }
+        }
+        return ok;
+    }
+
+    size_t TargetCount() const { return m_targets.size(); }
+
+    const std::vector<ForegroundTargetEntry>& Targets() const { return m_targets; }
+
+   private:
+    std::vector<ForegroundTargetEntry> m_targets;
+};
+
+inline void DiscoverForegroundTargets(
+    DependencyObject const& root,
+    ForegroundTargetRegistry& registry,
+    int depth = 0) {
+    if (!root || depth > 32) {
+        return;
+    }
+
+    if (auto textBlock = root.try_as<wuxc::TextBlock>()) {
+        registry.RegisterTarget(textBlock, wuxc::TextBlock::ForegroundProperty(), L"TextBlock.Foreground");
+    } else if (auto control = root.try_as<wuxc::Control>()) {
+        registry.RegisterTarget(control, wuxc::Control::ForegroundProperty(), L"Control.Foreground");
+    } else if (auto icon = root.try_as<wuxc::IconElement>()) {
+        registry.RegisterTarget(icon, wuxc::IconElement::ForegroundProperty(), L"IconElement.Foreground");
+    } else if (auto presenter = root.try_as<wuxc::ContentPresenter>()) {
+        registry.RegisterTarget(presenter, wuxc::ContentPresenter::ForegroundProperty(), L"ContentPresenter.Foreground");
+    }
+
+    int count = wuxm::VisualTreeHelper::GetChildrenCount(root);
+    for (int i = 0; i < count; i++) {
+        auto child = wuxm::VisualTreeHelper::GetChild(root, i);
+        if (child) {
+            DiscoverForegroundTargets(child, registry, depth + 1);
+        }
+    }
+}
 
 constexpr wchar_t kRuntimeTracePath[] =
     L"C:\\tmp\\adaptive-taskbar-morph-runtime.log";
@@ -3893,11 +4227,21 @@ struct TaskbarVisualState {
     bool nativeFallbackActive = false;
     adaptive_taskbar_morph::VisualMode appliedMode =
         adaptive_taskbar_morph::VisualMode::Capsules;
+    ForegroundTargetRegistry foregroundRegistry;
+    adaptive_taskbar_morph::ContrastController contrastController;
+    wuxm::SolidColorBrush lightForegroundBrush{nullptr};
+    wuxm::SolidColorBrush darkForegroundBrush{nullptr};
+    std::optional<adaptive_taskbar_morph::SpatialPalette> lastAdaptivePalette;
 };
 
 bool RestoreCapturedProperties(
     const std::shared_ptr<TaskbarVisualState>& state) {
     bool restored = true;
+    if (!state->foregroundRegistry.RestoreAll()) {
+        restored = false;
+        RuntimeTrace(L"Foreground property restore failed");
+    }
+    state->contrastController.Reset();
     for (auto it = state->capturedProperties.rbegin();
          it != state->capturedProperties.rend(); ++it) {
         bool wasOwned = (*it)->IsOwned();
@@ -3910,6 +4254,32 @@ bool RestoreCapturedProperties(
         }
     }
     return restored;
+}
+
+inline void ApplyContrastDecision(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    const adaptive_taskbar_morph::ForegroundDecision& decision) {
+    if (!state) return;
+    if (decision.ownership == adaptive_taskbar_morph::ForegroundOwnership::DoNotOwn) {
+        state->foregroundRegistry.RestoreAll();
+        RuntimeTrace(L"Foreground decision: DoNotOwn (restored)");
+    } else if (decision.ownership == adaptive_taskbar_morph::ForegroundOwnership::OwnLight) {
+        if (!state->lightForegroundBrush) {
+            state->lightForegroundBrush = wuxm::SolidColorBrush(
+                winrt::Windows::UI::Color{255, 255, 255, 255});
+        }
+        state->foregroundRegistry.Apply(state->lightForegroundBrush);
+        RuntimeTrace(L"Foreground decision: OwnLight contrast=%.2f targets=%zu",
+                     decision.worstStopContrast, state->foregroundRegistry.TargetCount());
+    } else if (decision.ownership == adaptive_taskbar_morph::ForegroundOwnership::OwnDark) {
+        if (!state->darkForegroundBrush) {
+            state->darkForegroundBrush = wuxm::SolidColorBrush(
+                winrt::Windows::UI::Color{255, 16, 18, 24});
+        }
+        state->foregroundRegistry.Apply(state->darkForegroundBrush);
+        RuntimeTrace(L"Foreground decision: OwnDark contrast=%.2f targets=%zu",
+                     decision.worstStopContrast, state->foregroundRegistry.TargetCount());
+    }
 }
 
 bool CaptureTaskbarProperty(
@@ -4438,9 +4808,50 @@ void PostAdaptiveColors(HMONITOR monitor,
                         !!state, g_unloading.load(),
                         !!(state && state->fullBrushController),
                         static_cast<unsigned long long>(colors.generation));
-                    if (state && !g_unloading &&
-                        state->fullBrushController) {
-                        state->fullBrushController->SetAdaptiveColors(colors);
+                    if (state && !g_unloading) {
+                        adaptive_taskbar_morph::SpatialPalette palette{
+                            .left = adaptive_taskbar_morph::RgbColor{
+                                colors.left.R, colors.left.G, colors.left.B},
+                            .center = adaptive_taskbar_morph::RgbColor{
+                                colors.center.R, colors.center.G, colors.center.B},
+                            .right = adaptive_taskbar_morph::RgbColor{
+                                colors.right.R, colors.right.G, colors.right.B},
+                        };
+                        state->lastAdaptivePalette = palette;
+                        auto settings = GetSettingsSnapshot();
+                        auto decision = state->contrastController.Update(
+                            palette, state->appliedMode,
+                            settings.foregroundOverride);
+                        ApplyContrastDecision(state, decision);
+
+                        if (state->fullBrushController) {
+                            AdaptiveColorTriplet effectiveColors = colors;
+                            if (decision.worstStopContrast <
+                                    adaptive_taskbar_morph::kMinTextContrastRatio ||
+                                decision.correctedPalette.left.r != palette.left.r ||
+                                decision.correctedPalette.left.g != palette.left.g ||
+                                decision.correctedPalette.left.b != palette.left.b ||
+                                decision.correctedPalette.center.r != palette.center.r ||
+                                decision.correctedPalette.center.g != palette.center.g ||
+                                decision.correctedPalette.center.b != palette.center.b ||
+                                decision.correctedPalette.right.r != palette.right.r ||
+                                decision.correctedPalette.right.g != palette.right.g ||
+                                decision.correctedPalette.right.b != palette.right.b) {
+                                effectiveColors.left = winrt::Windows::UI::Color{
+                                    255, decision.correctedPalette.left.r,
+                                    decision.correctedPalette.left.g,
+                                    decision.correctedPalette.left.b};
+                                effectiveColors.center = winrt::Windows::UI::Color{
+                                    255, decision.correctedPalette.center.r,
+                                    decision.correctedPalette.center.g,
+                                    decision.correctedPalette.center.b};
+                                effectiveColors.right = winrt::Windows::UI::Color{
+                                    255, decision.correctedPalette.right.r,
+                                    decision.correctedPalette.right.g,
+                                    decision.correctedPalette.right.b};
+                            }
+                            state->fullBrushController->SetAdaptiveColors(effectiveColors);
+                        }
                     }
                 });
         } else {
@@ -5268,6 +5679,23 @@ bool ApplyVisualStateOnUiThread(
             root.Margin().Top, root.Margin().Bottom);
     }
 
+    state->appliedMode = mode;
+    if (!state->lastAdaptivePalette.has_value()) {
+        auto latest = GetLatestAdaptiveColors(state->monitor);
+        if (latest) {
+            state->lastAdaptivePalette = adaptive_taskbar_morph::SpatialPalette{
+                .left = adaptive_taskbar_morph::RgbColor{latest->left.R, latest->left.G, latest->left.B},
+                .center = adaptive_taskbar_morph::RgbColor{latest->center.R, latest->center.G, latest->center.B},
+                .right = adaptive_taskbar_morph::RgbColor{latest->right.R, latest->right.G, latest->right.B},
+            };
+        }
+    }
+    if (state->lastAdaptivePalette.has_value()) {
+        auto decision = state->contrastController.Update(
+            *state->lastAdaptivePalette, mode, settings.foregroundOverride);
+        ApplyContrastDecision(state, decision);
+    }
+
     bool doAnimation = animate && settings.enabledAnimation &&
                        settings.animationDurationMs > 0;
     if (!doAnimation) {
@@ -5574,8 +6002,24 @@ void RegisterDesktopRepeaterElement(
     }
     state->desktopActiveElements[winrt::get_abi(element)] =
         winrt::make_weak(element);
-    RuntimeTrace(L"Desktop element prepared active=%zu",
-                 state->desktopActiveElements.size());
+    DiscoverForegroundTargets(element, state->foregroundRegistry);
+    auto ownership = state->contrastController.CurrentOwnership();
+    if (ownership == adaptive_taskbar_morph::ForegroundOwnership::OwnLight) {
+        if (!state->lightForegroundBrush) {
+            state->lightForegroundBrush = wuxm::SolidColorBrush(
+                winrt::Windows::UI::Color{255, 255, 255, 255});
+        }
+        state->foregroundRegistry.Apply(state->lightForegroundBrush);
+    } else if (ownership == adaptive_taskbar_morph::ForegroundOwnership::OwnDark) {
+        if (!state->darkForegroundBrush) {
+            state->darkForegroundBrush = wuxm::SolidColorBrush(
+                winrt::Windows::UI::Color{255, 16, 18, 24});
+        }
+        state->foregroundRegistry.Apply(state->darkForegroundBrush);
+    }
+    RuntimeTrace(L"Desktop element prepared active=%zu targets=%zu",
+                 state->desktopActiveElements.size(),
+                 state->foregroundRegistry.TargetCount());
     if (scheduleUpdate) {
         ScheduleDesktopPillGeometryUpdate(state);
     }
@@ -6030,14 +6474,17 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
                 L"RegisterTaskbarVisuals.ExistingRootGrid", rootAbi)) {
             return;
         }
+        DiscoverForegroundTargets(root, existingState->foregroundRegistry);
+        DiscoverForegroundTargets(tray, existingState->foregroundRegistry);
         UpdateDesktopPillGeometry(existingState);
         UpdateTrayPillGeometry(existingState);
         EnforceFullBackgroundGeometry(existingState);
         auto mode = GetVisualMode(
             existingState->monitor, GetSettingsSnapshot());
         ApplyVisualStateOnUiThread(existingState, mode, false);
-        RuntimeTrace(L"Existing taskbar geometry refreshed mode=%d",
-                     static_cast<int>(mode));
+        RuntimeTrace(L"Existing taskbar geometry refreshed mode=%d targets=%zu",
+                     static_cast<int>(mode),
+                     existingState->foregroundRegistry.TargetCount());
         return;
     }
 
@@ -6074,6 +6521,11 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
                      L"captured faithfully");
         return;
     }
+
+    DiscoverForegroundTargets(root, state->foregroundRegistry);
+    DiscoverForegroundTargets(tray, state->foregroundRegistry);
+    RuntimeTrace(L"Initial foreground targets registered count=%zu",
+                 state->foregroundRegistry.TargetCount());
 
     try {
     if (full && fullParent) {
