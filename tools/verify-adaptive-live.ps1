@@ -4,6 +4,23 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            return [BitConverter]::ToString(
+                $sha.ComputeHash($stream)).Replace('-', '')
+        }
+        finally {
+            $sha.Dispose()
+        }
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
 if (-not $OutputPath) {
     $OutputPath = Join-Path (Split-Path -Parent $PSScriptRoot) `
         '.local\adaptive-live-module.txt'
@@ -95,12 +112,12 @@ if ($oldLoadedModule) {
 }
 
 $builtHash = if (Test-Path -LiteralPath $builtPath) {
-    (Get-FileHash -LiteralPath $builtPath -Algorithm SHA256).Hash
+    Get-Sha256 -Path $builtPath
 } else {
     $null
 }
 $installedHash =
-    (Get-FileHash -LiteralPath $installedPath -Algorithm SHA256).Hash
+    Get-Sha256 -Path $installedPath
 if ($null -ne $builtHash -and $builtHash -ne $installedHash) {
     throw 'The loaded module does not match the current production build'
 }
@@ -145,6 +162,12 @@ public static class AdaptiveLiveNative {
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForSystem();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(
+        IntPtr hWnd,
+        System.Text.StringBuilder lpClassName,
+        int nMaxCount);
 
     public static List<IntPtr> FindTaskbarWindows() {
         var list = new List<IntPtr>();

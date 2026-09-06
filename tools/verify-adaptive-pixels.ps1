@@ -75,7 +75,8 @@ foreach ($name in $files.Keys) {
     }
     $bitmap = [Drawing.Bitmap]::new($files[$name])
     try {
-        $y = [Math]::Max(10, $bitmap.Height - 30)
+        # Probe taskbar background at bottom padding (Height - 8) to avoid foreground button icons
+        $y = [Math]::Max(10, $bitmap.Height - 8)
 
         # Primary left-center probe (8% / 15%)
         $x = [Math]::Max(10, [int]($bitmap.Width * 0.08))
@@ -102,7 +103,8 @@ foreach ($name in $files.Keys) {
             Right = $hexRight
         }
 
-        # Calculate WCAG AA contrast for each spatial stop against white foreground
+        # Calculate candidate foreground contrast from sampled background pixels.
+        # This does not measure the foreground actually rendered by Explorer.
         $lumLeft = Get-RelativeLuminance $pixLeft.R $pixLeft.G $pixLeft.B
         $lumCenter = Get-RelativeLuminance $pixCenter.R $pixCenter.G $pixCenter.B
         $lumRight = Get-RelativeLuminance $pixRight.R $pixRight.G $pixRight.B
@@ -117,10 +119,10 @@ foreach ($name in $files.Keys) {
         $contrastDarkRight = Get-ContrastRatio $lumRight $darkLum
         $worstDarkContrast = [Math]::Min($contrastDarkLeft, [Math]::Min($contrastDarkCenter, $contrastDarkRight))
 
-        # Best foreground must satisfy WCAG AA threshold 4.5:1
+        # At least one candidate foreground must satisfy the 4.5:1 target.
         $bestContrast = [Math]::Max($worstWhiteContrast, $worstDarkContrast)
         if ($bestContrast -lt 4.5) {
-            throw "Spatial palette '$name' failed WCAG AA 4.5:1 contrast requirement (best contrast was $([Math]::Round($bestContrast, 2)):1)"
+            throw "Spatial palette '$name' has no candidate foreground meeting the 4.5:1 target (best contrast was $([Math]::Round($bestContrast, 2)):1)"
         }
 
         $contrastResults[$name] = [ordered]@{
@@ -179,7 +181,7 @@ if ($ExpectedLineStyle -in @('Adaptive', 'All')) {
 }
 
 Write-Output 'Adaptive taskbar pixel differentiation passed'
-Write-Output 'Spatial zone palette and WCAG AA foreground contrast verified'
+Write-Output 'Spatial zones and candidate foreground contrast passed; rendered foreground was not sampled'
 
 if ($AsJson) {
     [ordered]@{

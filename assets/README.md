@@ -6,6 +6,8 @@ as release evidence.
 
 - `hero.gif` — real Desktop → Windowed → Cool → Warm → Mixed sequence.
 - `hero-static.png` — scenes plus three adaptive gradient palettes.
-- `presets.png` — compact four-preset overview.
-- `presets/*.png` — full-width, three-scene detail cards for each preset.
+- `presets.png` — legacy four-preset overview; Adaptive Color Only still needs
+  a verified release capture.
+- `presets/*.png` — full-width, three-scene detail cards for each preset (`adaptive-morph.png`, `minimal.png`, `always-capsules.png`, `always-full-bar.png`).
 - `screenshots/adaptive-*.png` — raw Cool, Warm, and Mixed runtime captures.
+- `screenshots/*.png` — individual runtime captures for scenes (`desktop.png`, `windowed.png`, `maximized.png`) and visual modes (`capsules.png`, `full-bar.png`, `windows-default.png`, `transparent.png`).

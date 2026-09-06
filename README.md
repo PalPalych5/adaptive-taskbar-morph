@@ -45,12 +45,13 @@ resolves one scene independently for every monitor:
 | **Windowed** | At least one normal window and no maximized window |
 | **Maximized** | At least one maximized window |
 
-Every scene can use one of four background modes:
+Every scene can use one of five background modes:
 
 | Mode | Result |
 | --- | --- |
-| **Capsules** | Frosted capsules around taskbar buttons and the system tray |
-| **Full bar** | A full-width bar with adaptive or static color |
+| **Capsules** | Frosted glass capsules around taskbar buttons and the system tray |
+| **Full bar** | A full-width bar with 3-zone spatial adaptive gradient or static color |
+| **Adaptive Color Only** | Standard Windows 11 taskbar geometry with dynamic adaptive tint |
 | **Windows default** | The original Windows taskbar background and geometry |
 | **Transparent** | No taskbar background; icons and controls remain active |
 
@@ -72,9 +73,19 @@ Every scene can use one of four background modes:
 
 ![Transparent taskbar background with controls intact](assets/screenshots/transparent.png)
 
-![Preset comparison](assets/presets.png)
+The legacy four-preset overview is retained in `assets/presets.png`; Adaptive
+Color Only is documented in the table below and does not yet have a verified
+release capture.
 
 ## Presets
+
+| Preset | Desktop | Windowed | Maximized | Description |
+| --- | --- | --- | --- | --- |
+| **Adaptive Morph** | Capsules | Capsules | Full bar | Balanced adaptation for everyday multitasking (default) |
+| **Adaptive Color Only** | Adaptive Color Only | Adaptive Color Only | Adaptive Color Only | Standard Windows taskbar geometry with dynamic adaptive tint |
+| **Minimal** | Transparent | Transparent | Full bar | Clear background until a maximized window needs an adaptive bar |
+| **Always Capsules** | Capsules | Capsules | Capsules | Compact frosted islands in all three scenes |
+| **Always Full bar** | Full bar | Full bar | Full bar | Continuous immersive color bar across all window states |
 
 ### Adaptive Morph
 
@@ -82,9 +93,13 @@ Balanced adaptation for everyday use: Capsules / Capsules / Full bar.
 
 ![Adaptive Morph: Desktop, Windowed, and Maximized](assets/presets/adaptive-morph.png)
 
+### Adaptive Color Only
+
+Maintains the standard Windows 11 taskbar appearance while tinting the native bar to harmonize with the active window content in all scenes.
+
 ### Minimal
 
-A clear desktop with adaptive emphasis: Transparent / Capsules / Full bar.
+A clear desktop with adaptive emphasis: Transparent / Transparent / Full bar.
 
 ![Minimal: Desktop, Windowed, and Maximized](assets/presets/minimal.png)
 
@@ -103,16 +118,32 @@ A continuous adaptive bar in all three scenes.
 Each scene can override the selected preset. Capsule and full-bar appearance is
 configured once, keeping the Windhawk settings page compact and consistent.
 
+### Spatial Adaptation & Visual Accents
+
+- **3-Zone Spatial Palette**: In Full bar mode, the taskbar dynamically samples spatial colors across the screen width: Left (Start, Search, Widgets), Center (App icons), and Right (System tray, Clock). This creates a subtle horizontal flow harmonizing with active application content rather than a flat single-tone slab.
+- **Readability & Contrast Protection**: Taskbar icon and text colors choose a
+  unified light or dark foreground using a 4.5:1 text-contrast target. Pure
+  logic covers the threshold; direct measurement of the rendered foreground
+  remains a separate runtime verification item.
+- **Top Separator Line**: Configurable boundary between the taskbar and application windows:
+  - **Neutral hairline**: Subtle 1px neutral border separating the taskbar from content.
+  - **Adaptive hairline**: Tinted 1px border matching the adaptive accent color.
+  - **Adaptive glow**: Soft glowing edge reflecting window colors.
+  - **None**: Seamless borderless blend into the application area.
+- **Windows Animation Coordination**: Seamlessly respects the user's Windows animation settings (`Follow Windows`, `Always`, `Off`).
+
 ## Highlights
 
 - Per-monitor Desktop, Windowed, and Maximized scenes.
 - Event-driven window tracking with burst coalescing and a settle check.
 - Smooth, retargetable transitions between custom and native backgrounds.
 - Adaptive full-bar color sampled from the visible area above the taskbar.
-- Adaptive capture sleeps unless an adaptive Full bar is currently needed.
+- Adaptive capture sleeps unless a visible background, separator line, or
+  automatic foreground currently consumes adaptive input.
 - Process name, path, and application ID exclusions.
 - English and Russian Windhawk metadata and settings.
-- Full restoration of captured XAML properties when the mod unloads.
+- Best-effort restoration of captured XAML properties when the mod unloads,
+  with logic tests and selected live smoke coverage.
 
 ## Installation
 
@@ -132,9 +163,9 @@ The catalog submission is prepared but not published yet.
 Do not enable the old `Morphing FrostyGlass Taskbar` local prototype at the same
 time.
 
-## Compatibility
+## Compatibility & Fail-Safe Architecture
 
-The mod targets private Windows 11 taskbar XAML and `explorer.exe`. Avoid
+The mod targets private Windows 11 taskbar XAML inside `explorer.exe`. Avoid
 combining it with mods or tools that also replace:
 
 - `RootGrid` or `SystemTrayFrameGrid` backgrounds;
@@ -142,10 +173,17 @@ combining it with mods or tools that also replace:
 - taskbar geometry, height, placement, or auto-hide behavior;
 - the same XAML Diagnostics connection.
 
-Known likely conflicts include **Windows 11 Taskbar Styler**, **Taskbar
+Known conflicting tools include **Windows 11 Taskbar Styler**, **Taskbar
 Background Helper**, taskbar auto-hide mods, TranslucentTB, ExplorerBlurMica,
-and geometry-changing taskbar mods. Other Windhawk mods generally matter only
-when they hook the same Explorer/taskbar path; test them one at a time.
+and geometry-changing taskbar docks.
+
+### Fail-Safe Collision Protection
+
+Morph detects known competing modules and observed writes to properties it
+owns. On detection it enters a read-only fail-safe and attempts to restore the
+values captured before Morph changed them. Conflict classification and recovery
+state are logic-tested; exhaustive live testing with every third-party tool is
+not claimed.
 
 ## Performance model
 
@@ -154,9 +192,9 @@ and task-view events update a per-monitor registry. Rapid bursts are coalesced
 before the final scene is reconciled.
 
 There is no continuous window enumeration. The adaptive color worker waits when
-the resolved mode is not an adaptive Full bar. When active, it performs a
-low-frequency verification sample so GPU-rendered and changing application
-content can still update the tint.
+no visible background, separator line, or automatic foreground needs adaptive
+input. When active, it performs a low-frequency verification sample so
+GPU-rendered and changing application content can still update the tint.
 
 Debug logging and the runtime trace are disabled by default.
 
@@ -166,20 +204,43 @@ Debug logging and the runtime trace are disabled by default.
 - Depends on private `Taskbar.View.dll` symbols and XAML structure that can
   change with Windows updates.
 - Does not hide the taskbar or change icon sizes.
+- **HDR displays**: capture currently uses the GDI desktop-composition path.
+  HDR-native capture and tone-mapping validation are not included in 1.0.
 - A borderless fullscreen window is ignored by default; it can use the
   Maximized profile through settings.
 - Real multi-monitor, DPI, fullscreen, and third-party compatibility results
   must be reported separately from compilation status.
 
-## Development
+## Verification & Development
 
-Run the pure scene/preset contract tests:
+The verification harness records the evidence each gate actually collects.
+Safe logic/build checks run normally; tests that change auto-hide or minimize
+windows require explicit `-IncludeStateChangingLiveTests`. If any gate is
+skipped, the manifest reports `PARTIAL`, not release-ready.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-adaptive-release.ps1
+```
+
+1. **Logic & Syntax**: 7 pure C++ logic test suites under `-Werror` and strict PowerShell syntax checks.
+2. **Optimized Production Build**: Clean compilation without warnings or debug symbols.
+3. **Scene contracts**: Pure Desktop, Windowed, and Maximized resolver coverage.
+4. **Palette fixtures**: Background pixels, spatial differentiation, and
+   candidate foreground contrast; this does not sample rendered foreground.
+5. **Display topology**: Current topology inventory plus pure geometry coverage.
+6. **Auto-hide/fullscreen smoke test**: State-changing and opt-in.
+7. **Conflict/restoration contracts**: Logic and source-shaped recovery checks.
+8. **Performance smoke test**: State-changing and opt-in; results are recorded,
+   not generalized beyond the tested session.
+9. **Binary verification**: SHA-256 equality between built and loaded DLL.
+
+To run individual pure logic unit tests:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-adaptive-logic.ps1
 ```
 
-Run the strict syntax check and optimized production link:
+To build the standalone production DLL:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-adaptive.ps1
@@ -187,6 +248,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-adaptive.ps1
 
 The official Windhawk submission is the single standalone file
 `mods/adaptive-taskbar-morph.wh.cpp`.
+
 
 ## Credits
 

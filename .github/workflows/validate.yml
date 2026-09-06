@@ -12,9 +12,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check PowerShell syntax
+        shell: powershell
+        run: >
+          powershell -NoProfile -ExecutionPolicy Bypass
+          -File tools\check-powershell-syntax.ps1
       - name: Validate standalone source and public files
         shell: powershell
         run: >
           powershell -NoProfile -ExecutionPolicy Bypass
           -File tools\validate-public-mod.ps1
-

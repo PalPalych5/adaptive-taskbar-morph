@@ -31,7 +31,8 @@ $scripts = @(
     'test-adaptive-multimonitor.ps1',
     'test-adaptive-auto-hide.ps1',
     'verify-adaptive-restoration.ps1',
-    'verify-adaptive-release.ps1'
+    'verify-adaptive-release.ps1',
+    'verify-adaptive-release-contract-tests.ps1'
 )
 
 $allErrors = [Collections.Generic.List[object]]::new()

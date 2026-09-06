@@ -4,17 +4,36 @@
 .DESCRIPTION
     Orchestrates the complete 9-gate verification pipeline for Adaptive Taskbar Morph 1.0
     per Section 13 of the implementation plan and Section 18 of the design specification.
-    Produces a comprehensive, reproducible evidence manifest (.local/verification-manifest.json
-    and .local/verification-manifest.md) certifying release readiness.
+    Produces an evidence manifest (.local/verification-manifest.json and
+    .local/verification-manifest.md) that records passed, skipped, and failed
+    gates without treating incomplete coverage as release certification.
 #>
 
 param(
     [string]$OutputDirectory,
     [switch]$SkipPerformance,
+    [switch]$IncludeStateChangingLiveTests,
     [switch]$AsJson
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            return [BitConverter]::ToString(
+                $sha.ComputeHash($stream)).Replace('-', '')
+        }
+        finally {
+            $sha.Dispose()
+        }
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
 
 Add-Type -AssemblyName System.Windows.Forms
 
@@ -45,11 +64,18 @@ function Execute-Gate([int]$gateNum, [string]$gateName, [scriptblock]$action) {
     try {
         & $action
         $duration = [Math]::Round(((Get-Date) - $gateStart).TotalSeconds, 2)
-        $script:gateResults["Gate $gateNum ($gateName)"] = [ordered]@{
-            Status = 'PASS'
-            DurationSeconds = $duration
+        $key = "Gate $gateNum ($gateName)"
+        if (-not $script:gateResults.Contains($key)) {
+            $script:gateResults[$key] = [ordered]@{
+                Status = 'PASS'
+                DurationSeconds = $duration
+            }
+            Write-Host "--> Gate $gateNum ($gateName): PASSED in ${duration}s" -ForegroundColor Green
         }
-        Write-Host "--> Gate $gateNum ($gateName): PASSED in ${duration}s" -ForegroundColor Green
+        else {
+            $script:gateResults[$key].DurationSeconds = $duration
+            Write-Host "--> Gate $gateNum ($gateName): $($script:gateResults[$key].Status) in ${duration}s" -ForegroundColor Yellow
+        }
     }
     catch {
         $duration = [Math]::Round(((Get-Date) - $gateStart).TotalSeconds, 2)
@@ -61,7 +87,6 @@ function Execute-Gate([int]$gateNum, [string]$gateName, [scriptblock]$action) {
         }
         $script:failureList.Add("Gate $gateNum ($gateName): $msg")
         Write-Host "--> Gate $gateNum ($gateName): FAILED in ${duration}s ($msg)" -ForegroundColor Red
-        throw
     }
 }
 
@@ -95,7 +120,7 @@ Execute-Gate 2 "Optimized Production Build" {
     if (-not (Test-Path -LiteralPath $builtDllPath)) {
         throw "Production DLL output not found: $builtDllPath"
     }
-    $script:builtDllHash = (Get-FileHash -LiteralPath $builtDllPath -Algorithm SHA256).Hash
+    $script:builtDllHash = Get-Sha256 -Path $builtDllPath
     Write-Host "Built DLL SHA-256: $builtDllHash" -ForegroundColor DarkCyan
 }
 
@@ -103,7 +128,7 @@ Execute-Gate 2 "Optimized Production Build" {
 # Gate 3: Single-Monitor Scene/Mode Matrix
 # -----------------------------------------------------------------------------
 Execute-Gate 3 "Single-Monitor Scene & Mode Matrix" {
-    Write-Host "Verifying presets and scene resolvers (AdaptiveMorph, DynamicGlass, Minimal, AlwaysCapsules, AlwaysFullBar)..."
+    Write-Host "Verifying presets and scene resolvers (AdaptiveMorph, AdaptiveColorOnly, Minimal, AlwaysCapsules, AlwaysFullBar)..."
     $testFile = Join-Path $workspace 'tests\adaptive-taskbar-morph-logic-tests.cpp'
     if (-not (Test-Path -LiteralPath $testFile)) {
         throw "Logic test file missing: $testFile"
@@ -119,7 +144,7 @@ Execute-Gate 4 "Spatial Palette & Foreground Pixels" {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify-adaptive-pixels.ps1')
     if ($LASTEXITCODE -ne 0) { throw "verify-adaptive-pixels.ps1 failed with code $LASTEXITCODE" }
 
-    Write-Host "`nVerifying WCAG AA foreground contrast calculations..."
+    Write-Host "`nVerifying pure foreground contrast calculations..."
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify-adaptive-foreground.ps1')
     if ($LASTEXITCODE -ne 0) { throw "verify-adaptive-foreground.ps1 failed with code $LASTEXITCODE" }
 }
@@ -137,9 +162,19 @@ Execute-Gate 5 "Display Topology & Multi-Monitor" {
 # Gate 6: Auto-Hide & Fullscreen Verification
 # -----------------------------------------------------------------------------
 Execute-Gate 6 "Auto-Hide & Fullscreen Verification" {
-    Write-Host "Running taskbar auto-hide and fullscreen window verification..."
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'test-adaptive-auto-hide.ps1')
-    if ($LASTEXITCODE -ne 0) { throw "test-adaptive-auto-hide.ps1 failed with code $LASTEXITCODE" }
+    if (-not $IncludeStateChangingLiveTests) {
+        Write-Host "State-changing auto-hide test skipped; pass -IncludeStateChangingLiveTests to opt in." -ForegroundColor Yellow
+        $script:gateResults["Gate 6 (Auto-Hide & Fullscreen Verification)"] = [ordered]@{
+            Status = 'SKIPPED'
+            Reason = 'Requires explicit opt-in because it changes taskbar state'
+            DurationSeconds = 0
+        }
+    }
+    else {
+        Write-Host "Running explicitly authorized taskbar auto-hide and fullscreen verification..."
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'test-adaptive-auto-hide.ps1')
+        if ($LASTEXITCODE -ne 0) { throw "test-adaptive-auto-hide.ps1 failed with code $LASTEXITCODE" }
+    }
 }
 
 # -----------------------------------------------------------------------------
@@ -155,10 +190,17 @@ Execute-Gate 7 "Conflict Detection & Property Restoration Matrix" {
 # Gate 8: Performance & Resource Verification
 # -----------------------------------------------------------------------------
 Execute-Gate 8 "Performance & Resource Stability" {
-    if ($SkipPerformance) {
-        Write-Host "Performance check skipped via -SkipPerformance." -ForegroundColor Yellow
+    if ($SkipPerformance -or -not $IncludeStateChangingLiveTests) {
+        $reason = if ($SkipPerformance) {
+            'Skipped via -SkipPerformance'
+        }
+        else {
+            'Requires explicit opt-in because it minimizes user windows'
+        }
+        Write-Host "Performance check skipped: $reason." -ForegroundColor Yellow
         $script:gateResults["Gate 8 (Performance & Resource Stability)"] = [ordered]@{
             Status = 'SKIPPED'
+            Reason = $reason
             DurationSeconds = 0
         }
     } else {
@@ -207,12 +249,30 @@ $displayVersion = if ($cv -and $cv.DisplayVersion) { $cv.DisplayVersion } else {
 $buildNumber = if ($cv -and $cv.CurrentBuildNumber) { $cv.CurrentBuildNumber } else { [Environment]::OSVersion.Version.Build }
 $ubr = if ($cv -and $cv.UBR) { $cv.UBR } else { 0 }
 $windowsBuild = "$buildNumber.$ubr ($displayVersion)"
+$hashEqualityVerified =
+    -not [string]::IsNullOrWhiteSpace($builtDllHash) -and
+    -not [string]::IsNullOrWhiteSpace($script:loadedHash) -and
+    $gateResults['Gate 2 (Optimized Production Build)'].Status -eq 'PASS' -and
+    $gateResults['Gate 9 (Loaded Production DLL SHA-256 Equality)'].Status -eq 'PASS' -and
+    $builtDllHash -eq $script:loadedHash
+$skippedGateCount = @(
+    $gateResults.Values | Where-Object Status -EQ 'SKIPPED'
+).Count
+$overallStatus = if ($failureList.Count -ne 0) {
+    'FAILED'
+}
+elseif ($skippedGateCount -ne 0) {
+    'PARTIAL'
+}
+else {
+    'ALL_GATES_PASSED'
+}
 
 $manifestData = [ordered]@{
     Title = "Adaptive Taskbar Morph 1.0 Release Evidence Manifest"
     TimestampUtc = $endTime.ToUniversalTime().ToString('u')
     TotalVerificationDurationSeconds = $totalDuration
-    OverallStatus = if ($failureList.Count -eq 0) { 'ALL_GATES_PASSED' } else { 'FAILED' }
+    OverallStatus = $overallStatus
     Environment = [ordered]@{
         WindowsBuild = $windowsBuild
         OSArchitecture = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
@@ -222,50 +282,55 @@ $manifestData = [ordered]@{
         ProductionDllPath = $builtDllPath
         ProductionDllSha256 = $builtDllHash
         LoadedDllSha256 = $script:loadedHash
-        Sha256EqualityVerified = ($builtDllHash -eq $script:loadedHash)
+        Sha256EqualityVerified = $hashEqualityVerified
     }
     Gates = $gateResults
     VerificationMatrix = [ordered]@{
         FunctionalMatrix = [ordered]@{
-            ThreeScenesPerMonitor = 'logic-tested, runtime-verified'
-            FivePresets = 'logic-tested, runtime-verified'
-            AllVisualModes = 'logic-tested, runtime-verified'
-            AdaptiveProfiles = 'logic-tested, pixel-verified'
-            TopLineSeparators = 'logic-tested, pixel-verified'
-            AutomaticForegroundContrast = 'logic-tested, pixel-verified (WCAG AA >= 4.5:1)'
-            FullscreenPolicy = 'logic-tested, runtime-verified'
-            ImmediateTransitionsAnimationOff = 'logic-tested, runtime-verified'
+            ThreeScenesPerMonitor = 'logic-tested'
+            FivePresets = 'logic-tested'
+            AllVisualModes = 'logic-tested; selected modes live-smoke-tested separately'
+            AdaptiveProfiles = 'logic-tested; background pixel fixtures checked'
+            TopLineSeparators = 'logic-tested; background pixel fixtures checked'
+            AutomaticForegroundContrast = 'logic-tested; rendered foreground not measured'
+            FullscreenPolicy = 'logic-tested'
+            ImmediateTransitionsAnimationOff = 'logic-tested'
         }
         EventMatrix = [ordered]@{
-            WindowLifecycleEvents = 'logic-tested, runtime-verified'
-            PeekAndWinTabResolutions = 'logic-tested, runtime-verified'
-            WinDDelayedReconciliation = 'logic-tested, runtime-verified'
-            ExplorerRestartStability = 'runtime-verified'
+            WindowLifecycleEvents = 'logic-tested'
+            PeekAndWinTabResolutions = 'logic-tested'
+            WinDDelayedReconciliation = 'logic-tested'
+            ExplorerRestartStability = 'not established by this harness'
         }
         ImageMatrix = [ordered]@{
             CoolWarmMixedPalettes = 'pixel-verified (RGB distance >= 18)'
             SpatialZonesLeftCenterRight = 'pixel-verified'
             TopLineDifferentiateAcrossPalettes = 'pixel-verified'
-            WorstStopContrastSafety = 'logic-tested, pixel-verified'
+            WorstStopContrastSafety = 'logic-tested; actual rendered foreground not sampled'
         }
         EnvironmentMatrix = [ordered]@{
-            DisplayTopologyEnumeration = 'runtime-verified'
-            MultiMonitorDpiScaling = 'logic-tested, runtime-verified'
+            DisplayTopologyEnumeration = 'environment recorded; topology helper exercised'
+            MultiMonitorDpiScaling = 'logic-tested; physical mixed-DPI coverage not implied'
             NegativeCoordinatesHandling = 'logic-tested'
-            TaskbarAutoHideHandling = 'runtime-verified'
+            TaskbarAutoHideHandling = $gateResults['Gate 6 (Auto-Hide & Fullscreen Verification)'].Status
         }
         PerformanceMatrix = [ordered]@{
-            WorkerIdleOutsideAdaptive = 'performance-tested'
-            GdiResourceStability = 'performance-tested (no leak)'
-            HandleStability = 'performance-tested (no leak)'
-            ThreadCountStability = 'performance-tested'
+            WorkerIdleOutsideAdaptive = $gateResults['Gate 8 (Performance & Resource Stability)'].Status
+            GdiResourceStability = $gateResults['Gate 8 (Performance & Resource Stability)'].Status
+            HandleStability = $gateResults['Gate 8 (Performance & Resource Stability)'].Status
+            ThreadCountStability = $gateResults['Gate 8 (Performance & Resource Stability)'].Status
         }
         RestorationAndConflictMatrix = [ordered]@{
-            CapturedPropertyAbstraction = 'logic-tested, verified'
-            WindowsDefaultRestoration = 'logic-tested, runtime-verified'
-            ConflictDetectionClassification = 'logic-tested, runtime-verified'
-            FailSafeUnhooking = 'logic-tested, verified'
-            ProductionDllHashEquality = 'verified'
+            CapturedPropertyAbstraction = 'logic-tested'
+            WindowsDefaultRestoration = 'logic-tested; selected live smoke coverage exists separately'
+            ConflictDetectionClassification = 'logic-tested'
+            FailSafeUnhooking = 'logic-tested'
+            ProductionDllHashEquality = if ($hashEqualityVerified) {
+                'VERIFIED'
+            }
+            else {
+                'NOT_VERIFIED'
+            }
         }
     }
 }
@@ -294,8 +359,8 @@ $mdLines = @(
     "- **SHA-256 Match:** **$($manifestData.Binaries.Sha256EqualityVerified)**"
     ""
     "## 9-Gate Verification Summary"
-    "| Gate | Name | Status | Duration |"
-    "| --- | --- | --- | --- |"
+    "| Gate | Status | Duration |"
+    "| --- | --- | --- |"
 )
 
 foreach ($gateKey in $gateResults.Keys) {
@@ -326,7 +391,16 @@ $mdLines += @(
 $mdLines -join "`r`n" | Set-Content -LiteralPath $manifestMdPath -Encoding UTF8
 
 Write-Host "`n================================================================================" -ForegroundColor Cyan
-Write-Host "       Master Release Verification Pipeline: ALL 9 GATES PASSED!                " -ForegroundColor Green
+$statusColor = if ($overallStatus -eq 'ALL_GATES_PASSED') {
+    'Green'
+}
+elseif ($overallStatus -eq 'FAILED') {
+    'Red'
+}
+else {
+    'Yellow'
+}
+Write-Host "       Master Release Verification Pipeline: $overallStatus" -ForegroundColor $statusColor
 Write-Host "================================================================================" -ForegroundColor Cyan
 Write-Host "Evidence manifest written to:"
 Write-Host "  JSON: $manifestJsonPath" -ForegroundColor DarkCyan
@@ -334,4 +408,8 @@ Write-Host "  Markdown: $manifestMdPath" -ForegroundColor DarkCyan
 
 if ($AsJson) {
     Write-Output $jsonManifest
+}
+
+if ($failureList.Count -ne 0) {
+    exit 1
 }

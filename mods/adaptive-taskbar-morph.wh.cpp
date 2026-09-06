@@ -21,13 +21,29 @@
 ![Desktop, windowed, and maximized scenes](https://raw.githubusercontent.com/PalPalych5/adaptive-taskbar-morph/main/assets/hero-static.png)
 
 Give every monitor a taskbar background that matches what is happening on it.
-Choose a preset or independently assign **Capsules**, **Full bar**,
-**Windows default**, or **Transparent** to the Desktop, Windowed, and Maximized
-scenes.
+Choose from five presets or independently assign **Capsules**, **Full bar**,
+**Adaptive Color Only**, **Windows default**, or **Transparent** to the
+Desktop, Windowed, and Maximized scenes.
 
 The default **Adaptive Morph** preset keeps floating glass capsules on the
 desktop and around normal windows, then morphs into an adaptive full-width bar
 for maximized windows.
+
+## Presets
+
+- **Adaptive Morph** (Default): Capsules / Capsules / Full bar. Balanced everyday adaptation.
+- **Adaptive Color Only**: Retains standard Windows 11 taskbar geometry with dynamic adaptive tinting.
+- **Minimal**: Transparent / Transparent / Full bar. Clear until a maximized window needs an adaptive bar.
+- **Always Capsules**: Capsules / Capsules / Capsules. Compact frosted surfaces in all scenes.
+- **Always Full bar**: Full bar / Full bar / Full bar. Continuous adaptive color bar across all window states.
+
+## Key Features
+
+- **3-Zone Spatial Palette**: Adaptive Full bar dynamically samples screen colors across Left, Center, and Right zones for seamless horizontal blending.
+- **Readability Protection**: Chooses a unified light or dark foreground using a logic-tested 4.5:1 text-contrast target.
+- **Top Separator Line**: Choose from Neutral hairline, Adaptive hairline, Adaptive glow, or None.
+- **Windows Animation Coordination**: Synchronizes transition speeds with system animation settings.
+- **Fail-Safe Architecture**: Yields on known conflicts and attempts to restore captured XAML properties on unload.
 
 ## Quick start
 
@@ -42,7 +58,8 @@ change icon sizes.
 
 Avoid combining it with mods or tools that also replace the Windows 11 taskbar
 background, `RootGrid`, `SystemTrayFrameGrid`, `BackgroundFill`, taskbar
-geometry, or auto-hide behavior.
+geometry, or auto-hide behavior (e.g. Windows 11 Taskbar Styler, Taskbar
+Background Helper, TranslucentTB, ExplorerBlurMica).
 
 [Documentation and screenshots](https://github.com/PalPalych5/adaptive-taskbar-morph)
 
@@ -51,11 +68,24 @@ geometry, or auto-hide behavior.
 # Adaptive Taskbar Morph (Русский)
 
 Мод отдельно распознаёт рабочий стол, обычные окна и развёрнутые окна на каждом
-мониторе. Для каждой сцены можно выбрать капсулы, полную полосу, штатный фон
-Windows или прозрачный фон.
+мониторе. Для каждой сцены доступно пять режимов: **Капсулы**, **Полная полоса**,
+**Только адаптивный цвет**, **Штатный фон Windows** или **Прозрачный фон**.
 
-По умолчанию используются стеклянные капсулы, а при разворачивании окна они
-плавно сменяются адаптивной полосой на всю ширину.
+## Пресеты
+
+- **Адаптивный морф** (По умолчанию): Капсулы / Капсулы / Полная полоса.
+- **Только адаптивный цвет**: Штатная панель Windows 11 с динамической адаптивной окраской.
+- **Минималистичный**: Прозрачный фон / Прозрачный фон / Полная полоса.
+- **Всегда капсулы**: Капсулы во всех трёх сценах.
+- **Всегда полная полоса**: Непрерывная адаптивная полоса во всех трёх сценах.
+
+## Основные возможности
+
+- **3-зонная пространственная палитра**: Мягкий градиент слева, по центру и справа по цвету окна.
+- **Защита читаемости**: Выбор светлого или тёмного foreground с проверенным в чистой логике целевым контрастом 4.5:1.
+- **Верхняя разделительная линия**: Нейтральная, Адаптивная, Свечение или Без линии.
+- **Синхронизация с анимациями Windows**: Переходы согласованы с настройками системы.
+- **Отказоустойчивость**: Безопасный откат при конфликтах и полное восстановление свойств при выгрузке.
 
 [Подробное описание на русском](https://github.com/PalPalych5/adaptive-taskbar-morph/blob/main/README.ru.md)
 */
