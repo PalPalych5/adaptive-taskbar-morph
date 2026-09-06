@@ -238,6 +238,44 @@ int main() {
         }
     }
 
+    // Each visual mode has one authoritative presentation/ownership contract.
+    const auto capsulesPresentation =
+        adaptive_taskbar_morph::ResolveVisualPresentation(VisualMode::Capsules);
+    Expect(capsulesPresentation.showCapsules &&
+               !capsulesPresentation.showFullSurface &&
+               capsulesPresentation.ownsCustomGeometry,
+           "Capsules shows capsule surfaces and owns capsule geometry");
+
+    const auto fullBarPresentation =
+        adaptive_taskbar_morph::ResolveVisualPresentation(VisualMode::FullBar);
+    Expect(!fullBarPresentation.showCapsules &&
+               fullBarPresentation.showFullSurface &&
+               fullBarPresentation.ownsCustomGeometry,
+           "FullBar shows the full surface and owns full-bar geometry");
+
+    const auto adaptiveColorPresentation =
+        adaptive_taskbar_morph::ResolveVisualPresentation(
+            VisualMode::AdaptiveColorOnly);
+    Expect(!adaptiveColorPresentation.showCapsules &&
+               adaptiveColorPresentation.showFullSurface &&
+               !adaptiveColorPresentation.ownsCustomGeometry,
+           "AdaptiveColorOnly tints a full surface without owning native geometry");
+
+    const auto transparentPresentation =
+        adaptive_taskbar_morph::ResolveVisualPresentation(VisualMode::Transparent);
+    Expect(!transparentPresentation.showCapsules &&
+               !transparentPresentation.showFullSurface &&
+               !transparentPresentation.ownsCustomGeometry,
+           "Transparent hides Morph backgrounds without owning geometry");
+
+    const auto windowsDefaultPresentation =
+        adaptive_taskbar_morph::ResolveVisualPresentation(
+            VisualMode::WindowsDefault);
+    Expect(!windowsDefaultPresentation.showCapsules &&
+               !windowsDefaultPresentation.showFullSurface &&
+               !windowsDefaultPresentation.ownsCustomGeometry,
+           "WindowsDefault restores native presentation without Morph geometry");
+
     // TopLineStyle enum values
     Expect(static_cast<int>(TopLineStyle::Neutral) != static_cast<int>(TopLineStyle::Adaptive),
            "Neutral and Adaptive line styles are distinct");
@@ -264,16 +302,16 @@ int main() {
                 VisualMode::FullBar, TopLineStyle::Neutral, false, false),
            "FullBar with static color mode and neutral line does not use adaptive input");
 
-    // Line input (active only on full-surface modes: FullBar, AdaptiveColorOnly)
+    // Line input is active in every Morph-owned mode.
     Expect(adaptive_taskbar_morph::UsesAdaptiveInput(
                VisualMode::FullBar, TopLineStyle::Adaptive, false, false),
            "FullBar with Adaptive top line uses adaptive input");
     Expect(adaptive_taskbar_morph::UsesAdaptiveInput(
                VisualMode::AdaptiveColorOnly, TopLineStyle::AdaptiveGlow, false, false),
            "AdaptiveColorOnly with AdaptiveGlow top line uses adaptive input");
-    Expect(!adaptive_taskbar_morph::UsesAdaptiveInput(
-                VisualMode::Capsules, TopLineStyle::Adaptive, false, false),
-           "Capsules suppresses top line, so does not use adaptive line input");
+    Expect(adaptive_taskbar_morph::UsesAdaptiveInput(
+               VisualMode::Capsules, TopLineStyle::Adaptive, false, false),
+           "Capsules with Adaptive top line uses adaptive line input");
     Expect(!adaptive_taskbar_morph::UsesAdaptiveInput(
                 VisualMode::Capsules, TopLineStyle::Neutral, false, false),
            "Capsules with Neutral line and static foreground does not use adaptive input");
@@ -406,44 +444,42 @@ int main() {
                "Scene override None must take precedence over global");
     }
 
-    // 8.2 Non-surface modes suppression contract: WindowsDefault, Capsules, and Transparent MUST suppress line
-    const VisualMode suppressedModes[] = {
-        VisualMode::WindowsDefault,
-        VisualMode::Capsules,
-        VisualMode::Transparent,
-    };
-    for (auto mode : suppressedModes) {
-        for (auto global : allGlobalStyles) {
-            const SceneTopLineStyle allOverrides[] = {
-                SceneTopLineStyle::UseGlobal,
-                SceneTopLineStyle::Neutral,
-                SceneTopLineStyle::Adaptive,
-                SceneTopLineStyle::AdaptiveGlow,
-                SceneTopLineStyle::None,
-            };
-            for (auto overrideStyle : allOverrides) {
-                Expect(ResolveEffectiveTopLineStyle(mode, global, overrideStyle) == TopLineStyle::None,
-                       "Suppressed mode must suppress line regardless of global style and scene override");
-            }
-            Expect(ResolveEffectiveTopLineStyle(mode, global) == TopLineStyle::None,
-                   "Suppressed mode must suppress line regardless of pre-resolved style");
+    // 8.2 WindowsDefault alone suppresses Morph-created decoration.
+    for (auto global : allGlobalStyles) {
+        const SceneTopLineStyle allOverrides[] = {
+            SceneTopLineStyle::UseGlobal,
+            SceneTopLineStyle::Neutral,
+            SceneTopLineStyle::Adaptive,
+            SceneTopLineStyle::AdaptiveGlow,
+            SceneTopLineStyle::None,
+        };
+        for (auto overrideStyle : allOverrides) {
+            Expect(ResolveEffectiveTopLineStyle(
+                       VisualMode::WindowsDefault, global, overrideStyle) ==
+                       TopLineStyle::None,
+                   "WindowsDefault suppresses line regardless of settings");
         }
+        Expect(ResolveEffectiveTopLineStyle(
+                   VisualMode::WindowsDefault, global) == TopLineStyle::None,
+               "WindowsDefault suppresses a pre-resolved line style");
     }
 
-    // 8.3 Full-surface modes preserve resolved line style
-    const VisualMode fullSurfaceModes[] = {
+    // 8.3 Every Morph-owned visual mode preserves the resolved line style.
+    const VisualMode decoratedModes[] = {
+        VisualMode::Capsules,
         VisualMode::FullBar,
         VisualMode::AdaptiveColorOnly,
+        VisualMode::Transparent,
     };
-    for (auto mode : fullSurfaceModes) {
+    for (auto mode : decoratedModes) {
         Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Neutral, SceneTopLineStyle::UseGlobal) == TopLineStyle::Neutral,
-               "Full-surface mode preserves Neutral line");
+               "Morph-owned mode preserves Neutral line");
         Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Neutral, SceneTopLineStyle::Adaptive) == TopLineStyle::Adaptive,
-               "Full-surface mode preserves Adaptive line override");
+               "Morph-owned mode preserves Adaptive line override");
         Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Neutral, SceneTopLineStyle::AdaptiveGlow) == TopLineStyle::AdaptiveGlow,
-               "Full-surface mode preserves AdaptiveGlow line override");
+               "Morph-owned mode preserves AdaptiveGlow line override");
         Expect(ResolveEffectiveTopLineStyle(mode, TopLineStyle::Adaptive, SceneTopLineStyle::None) == TopLineStyle::None,
-               "Full-surface mode preserves None line override");
+               "Morph-owned mode preserves None line override");
     }
 
     // 8.4 Line consumer activation and suppression in UsesAdaptiveLine
@@ -451,16 +487,16 @@ int main() {
            "UsesAdaptiveLine is true for Adaptive in FullBar");
     Expect(adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::AdaptiveGlow, VisualMode::AdaptiveColorOnly),
            "UsesAdaptiveLine is true for AdaptiveGlow in AdaptiveColorOnly");
-    Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::AdaptiveGlow, VisualMode::Capsules),
-           "UsesAdaptiveLine is false for AdaptiveGlow in Capsules");
+    Expect(adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::AdaptiveGlow, VisualMode::Capsules),
+           "UsesAdaptiveLine is true for AdaptiveGlow in Capsules");
     Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::Neutral, VisualMode::FullBar),
            "UsesAdaptiveLine is false for Neutral");
     Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::None, VisualMode::FullBar),
            "UsesAdaptiveLine is false for None");
     Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::Adaptive, VisualMode::WindowsDefault),
            "UsesAdaptiveLine is false for WindowsDefault");
-    Expect(!adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::Adaptive, VisualMode::Transparent),
-           "UsesAdaptiveLine is false for Transparent");
+    Expect(adaptive_taskbar_morph::UsesAdaptiveLine(TopLineStyle::Adaptive, VisualMode::Transparent),
+           "UsesAdaptiveLine is true for Adaptive in Transparent");
 
     // 8.5 Neutral line colors and glow metrics
     Expect(adaptive_taskbar_morph::kNeutralLineAlpha == 0x33,

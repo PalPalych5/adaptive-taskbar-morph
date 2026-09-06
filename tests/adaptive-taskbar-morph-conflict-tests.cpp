@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <string_view>
 
 namespace {
@@ -235,6 +236,58 @@ int main() {
                "ConflictComponentToString ExplorerBlurMica");
         Expect(std::wstring_view(ConflictComponentToString(ConflictComponent::PropertyDivergence)) == L"PropertyDivergence",
                "ConflictComponentToString PropertyDivergence");
+    }
+
+    // 8. A same-thread reentrant conflict is deferred until the admitted
+    // visual write finishes, then activates fail-safe exactly once.
+    {
+        ConflictStateMachine sm;
+        int deferredHandlerCalls = 0;
+        sm.SetDeferredConflictHandler(
+            [&](ConflictComponent component, std::wstring reason) {
+                Expect(component == ConflictComponent::TaskbarStyler,
+                       "Deferred handler receives the conflict component");
+                Expect(reason == L"Reentrant conflict during visual write",
+                       "Deferred handler receives an owned reason snapshot");
+                ++deferredHandlerCalls;
+            });
+        auto writeLease = sm.TryAcquireVisualWriteLease();
+        Expect(writeLease.has_value(),
+               "Clean state grants a visual-write lease");
+
+        bool transitioned = sm.OnConflictDetected(
+            ConflictComponent::TaskbarStyler,
+            L"Reentrant conflict during visual write");
+        Expect(!transitioned && !sm.IsFailSafeActive(),
+               "Reentrant conflict remains pending during visual write");
+        Expect(!sm.TryAcquireVisualWriteLease().has_value(),
+               "Pending conflict rejects nested visual writes");
+        Expect(deferredHandlerCalls == 0,
+               "Deferred handler does not run inside visual write");
+
+        writeLease.reset();
+        Expect(sm.IsFailSafeActive() && deferredHandlerCalls == 1,
+               "Fail-safe activates once after visual write exits");
+        Expect(!sm.TryAcquireVisualWriteLease().has_value(),
+               "Fail-safe state rejects new visual-write leases");
+    }
+
+    // 9. Deferred handler failures never escape lease destruction.
+    {
+        ConflictStateMachine sm;
+        sm.SetDeferredConflictHandler(
+            [](ConflictComponent, std::wstring) {
+                throw std::runtime_error("simulated fail-safe handler failure");
+            });
+        auto writeLease = sm.TryAcquireVisualWriteLease();
+        Expect(writeLease.has_value(),
+               "Clean state grants lease for exception containment test");
+        sm.OnConflictDetected(
+            ConflictComponent::ExplorerBlurMica,
+            L"Deferred handler exception containment");
+        writeLease.reset();
+        Expect(sm.IsFailSafeActive(),
+               "Handler exception leaves fail-safe state active");
     }
 
     std::cout << "All conflict detection tests passed!\n";

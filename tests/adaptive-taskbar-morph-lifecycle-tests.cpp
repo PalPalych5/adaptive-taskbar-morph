@@ -63,13 +63,13 @@ int main() {
     Expect(UsesAdaptiveInput(VisualMode::AdaptiveColorOnly, TopLineStyle::AdaptiveGlow, false, false),
            "AdaptiveGlow line on AdaptiveColorOnly must wake worker");
 
-    // 2.3b Capsules and Transparent automatically suppress top line, so line alone does not wake worker
-    Expect(!UsesAdaptiveInput(VisualMode::Capsules, TopLineStyle::Adaptive, false, false),
-           "Capsules suppresses line so line alone does not wake worker");
-    Expect(!UsesAdaptiveInput(VisualMode::Capsules, TopLineStyle::AdaptiveGlow, false, false),
-           "Capsules suppresses line so glow line alone does not wake worker");
-    Expect(!UsesAdaptiveInput(VisualMode::Transparent, TopLineStyle::Adaptive, false, false),
-           "Transparent suppresses line so line alone does not wake worker");
+    // 2.3b Adaptive lines in Capsules and Transparent are sampling consumers.
+    Expect(UsesAdaptiveInput(VisualMode::Capsules, TopLineStyle::Adaptive, false, false),
+           "Adaptive line in Capsules must wake worker");
+    Expect(UsesAdaptiveInput(VisualMode::Capsules, TopLineStyle::AdaptiveGlow, false, false),
+           "AdaptiveGlow line in Capsules must wake worker");
+    Expect(UsesAdaptiveInput(VisualMode::Transparent, TopLineStyle::Adaptive, false, false),
+           "Adaptive line in Transparent must wake worker");
 
     // 2.4 Transparent with automatic foreground must wake worker
     Expect(UsesAdaptiveInput(VisualMode::Transparent, TopLineStyle::Neutral, true, false),
