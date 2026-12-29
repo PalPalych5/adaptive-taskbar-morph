@@ -427,6 +427,26 @@ int main() {
                "ConflictComponentToString TaskbarBrightnessAndOpacityTuner");
     }
 
+    // 13. Clearing deferred conflict handler during teardown never invokes it.
+    {
+        ConflictStateMachine sm;
+        bool handlerInvoked = false;
+        sm.SetDeferredConflictHandler(
+            [&](ConflictComponent, std::wstring) { handlerInvoked = true; });
+        auto writeLease = sm.TryAcquireVisualWriteLease();
+        Expect(writeLease.has_value(),
+               "Clean state grants lease for cleared-handler test");
+        sm.OnConflictDetected(
+            ConflictComponent::TaskbarStyler,
+            L"Conflict before handler clear");
+        sm.SetDeferredConflictHandler(nullptr);
+        writeLease.reset();
+        Expect(sm.IsFailSafeActive(),
+               "Fail-safe still activates when deferred handler is cleared");
+        Expect(!handlerInvoked,
+               "Cleared deferred handler is never invoked");
+    }
+
     std::cout << "All conflict detection tests passed!\n";
     return 0;
 }

@@ -3881,6 +3881,18 @@ class MorphingGlassBrush
         }
     }
 
+    ~MorphingGlassBrush() {
+        Shutdown();
+    }
+
+    void Shutdown() {
+        adaptiveAnimationRunning = false;
+        try {
+            StopAdaptiveTimer(true);
+        } catch (...) {
+        }
+    }
+
     void OnDisconnected() {
         auto brush = CompositionBrush();
         bool gradientIsCompositionBrush =
@@ -8291,7 +8303,13 @@ void RestoreVisualOnUiThread(
     state->topLineBrush = nullptr;
     state->topGlowBrush = nullptr;
     state->topNeutralBrush = nullptr;
+    if (state->rootBrushController) {
+        state->rootBrushController->Shutdown();
+    }
     state->rootBrushController = nullptr;
+    if (state->trayBrushController) {
+        state->trayBrushController->Shutdown();
+    }
     state->trayBrushController = nullptr;
     if (state->fullBrushController) {
         state->fullBrushController->Shutdown();
@@ -8419,7 +8437,7 @@ void ApplyRuntimeFailSafeEffects(
         std::lock_guard lock(g_visualsMutex);
         visuals = std::move(g_visuals);
         for (const auto& state : visuals) {
-            if (state && state->rootGrid.get()) {
+            if (state) {
                 g_failSafeRecoveryRoots.push_back(state->rootGrid);
             }
         }
@@ -8668,6 +8686,7 @@ void Wh_ModUninit() {
             ApplyNativeBackdrop(state->taskbarWnd, false);
         }
     }
+    g_conflictStateMachine.SetDeferredConflictHandler(nullptr);
     g_monitorState.Clear();
     {
         std::lock_guard lock(g_fallbackProbeMutex);
@@ -8676,6 +8695,14 @@ void Wh_ModUninit() {
     {
         std::lock_guard lock(g_samplingLifecycleMutex);
         g_samplingLifecycleStates.clear();
+    }
+    {
+        std::lock_guard lock(g_adaptiveColorsMutex);
+        g_latestAdaptiveColors.clear();
+    }
+    {
+        std::lock_guard lock(g_settingsMutex);
+        g_settings.excludedPrograms.clear();
     }
 }
 
