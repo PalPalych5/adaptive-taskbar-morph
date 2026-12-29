@@ -1,7 +1,14 @@
+param(
+    [string]$WindhawkRoot = $(if ($env:WINDHAWK_ROOT) { $env:WINDHAWK_ROOT } else { 'C:\Program Files\Windhawk' })
+)
+
 $ErrorActionPreference = 'Stop'
 
 $workspace = Split-Path -Parent $PSScriptRoot
-$compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
+$compiler = Join-Path $WindhawkRoot 'Compiler\bin\clang++.exe'
+if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+    $compiler = (Get-Command clang++ -ErrorAction Stop).Source
+}
 $modSource = Join-Path $workspace 'mods\adaptive-taskbar-morph.wh.cpp'
 $marker = '// === Runtime implementation ==='
 

@@ -1,3 +1,7 @@
+param(
+    [string]$WindhawkRoot = $(if ($env:WINDHAWK_ROOT) { $env:WINDHAWK_ROOT } else { 'C:\Program Files\Windhawk' })
+)
+
 $ErrorActionPreference = 'Stop'
 
 if ($PSVersionTable.PSVersion.Major -ge 7) {
@@ -5,9 +9,9 @@ if ($PSVersionTable.PSVersion.Major -ge 7) {
 }
 
 $workspace = Split-Path -Parent $PSScriptRoot
-$compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
-$include = 'C:\Program Files\Windhawk\Compiler\include'
-$engineRoot = 'C:\Program Files\Windhawk\Engine'
+$compiler = Join-Path $WindhawkRoot 'Compiler\bin\clang++.exe'
+$include = Join-Path $WindhawkRoot 'Compiler\include'
+$engineRoot = Join-Path $WindhawkRoot 'Engine'
 $windhawkLib = Get-ChildItem -LiteralPath $engineRoot -Directory -ErrorAction SilentlyContinue |
     Sort-Object {
         $v = $null

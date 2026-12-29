@@ -2,23 +2,79 @@ name: Validate public mod
 
 on:
   push:
+    branches:
+      - main
   pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  metadata-and-package:
+  validate-and-build:
     runs-on: windows-latest
+    env:
+      WINDHAWK_VERSION: '1.7.3'
+      WINDHAWK_ROOT: 'C:\Windhawk'
     steps:
       - uses: actions/checkout@v4
+
       - name: Check PowerShell syntax
-        shell: powershell
-        run: >
-          powershell -NoProfile -ExecutionPolicy Bypass
-          -File tools\check-powershell-syntax.ps1
+        shell: pwsh
+        run: ./tools/check-powershell-syntax.ps1
+
       - name: Validate standalone source and public files
-        shell: powershell
-        run: >
-          powershell -NoProfile -ExecutionPolicy Bypass
-          -File tools\validate-public-mod.ps1
+        shell: pwsh
+        run: ./tools/validate-public-mod.ps1
+
+      - name: Check documentation links and version consistency
+        shell: pwsh
+        run: ./tools/check-docs-links.ps1
+
+      - name: Validate showcase site and motion tests
+        shell: pwsh
+        run: |
+          ./tools/test-showcase-site.ps1
+          node tools/test-showcase-motion.cjs
+          node tools/test-short-demo.cjs
+
+      - name: Cache Windhawk portable toolchain
+        id: cache-windhawk
+        uses: actions/cache@v4
+        with:
+          path: C:\Windhawk
+          key: windhawk-toolchain-v${{ env.WINDHAWK_VERSION }}
+
+      - name: Install Windhawk portable toolchain
+        if: steps.cache-windhawk.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path $env:RUNNER_TEMP 'windhawk_setup_offline.exe'
+          $url = "https://github.com/ramensoftware/windhawk/releases/download/v$($env:WINDHAWK_VERSION)/windhawk_setup_offline.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList '/portable', '/s', "/d=$($env:WINDHAWK_ROOT)" -NoNewWindow -Wait
+          Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+
+      - name: Verify Windhawk toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($path in @(
+            "$($env:WINDHAWK_ROOT)\Compiler\bin\clang++.exe",
+            "$($env:WINDHAWK_ROOT)\Engine\$($env:WINDHAWK_VERSION)\64\windhawk.lib"
+          )) {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Required Windhawk toolchain file missing: $path"
+            }
+          }
+
+      - name: Run all 8 C++23 logic test suites (-Werror)
+        shell: pwsh
+        run: ./tools/test-adaptive-logic.ps1 -WindhawkRoot $env:WINDHAWK_ROOT
+
+      - name: Strict compile and production DLL build
+        shell: pwsh
+        run: ./tools/build-adaptive.ps1 -WindhawkRoot $env:WINDHAWK_ROOT
