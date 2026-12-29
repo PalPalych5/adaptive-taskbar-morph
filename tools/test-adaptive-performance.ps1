@@ -9,7 +9,6 @@ $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
 $outputPath = Join-Path $workspace '.local\adaptive-performance.txt'
 $jsonOutputPath = Join-Path $workspace '.local\adaptive-performance.json'
-$runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 $rapidSwitchScript = Join-Path $PSScriptRoot 'test-rapid-switches.ps1'
 
 if (-not ('AdaptivePerformanceNative' -as [type])) {
@@ -90,28 +89,32 @@ function Format-Delta(
     )
 }
 
+function Get-LegacyLogSnapshot {
+    $path = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return [pscustomobject]@{
+            Exists = $false
+            Length = [int64]0
+            LastWriteTimeUtc = $null
+        }
+    }
+    $item = Get-Item -LiteralPath $path
+    return [pscustomobject]@{
+        Exists = $true
+        Length = [int64]$item.Length
+        LastWriteTimeUtc = $item.LastWriteTimeUtc
+    }
+}
+
 $shell = New-Object -ComObject Shell.Application
 try {
     $shell.MinimizeAll()
     Start-Sleep -Seconds 2
 
-    $logStampIdleStart =
-        if (Test-Path -LiteralPath $runtimeLog) {
-            (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
-        } else {
-            $null
-        }
-
+    $legacyLogBefore = Get-LegacyLogSnapshot
     $idleStart = Get-ExplorerSample
     Start-Sleep -Seconds $IdleSeconds
     $idleEnd = Get-ExplorerSample
-
-    $logStampIdleEnd =
-        if (Test-Path -LiteralPath $runtimeLog) {
-            (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
-        } else {
-            $null
-        }
 
     if (-not $SkipRapidSwitches) {
         $loadStart = Get-ExplorerSample
@@ -140,17 +143,20 @@ finally {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
 }
 
-$traceStayedIdle =
-    ($null -eq $logStampIdleStart -and $null -eq $logStampIdleEnd) -or
-    ($logStampIdleStart -eq $logStampIdleEnd)
-
 $gdiDelta = [int]$settled.GdiCount - [int]$idleEnd.GdiCount
 $handleDelta = $settled.HandleCount - $idleEnd.HandleCount
 $threadDelta = $settled.ThreadCount - $idleEnd.ThreadCount
 $idleCpuMs = $idleEnd.CpuMilliseconds - $idleStart.CpuMilliseconds
+$legacyLogAfter = Get-LegacyLogSnapshot
+$customLogNotWritten =
+    ($legacyLogBefore.Exists -eq $legacyLogAfter.Exists) -and
+    ($legacyLogBefore.Length -eq $legacyLogAfter.Length) -and
+    ($legacyLogBefore.LastWriteTimeUtc -eq $legacyLogAfter.LastWriteTimeUtc)
+$traceStayedIdle = $customLogNotWritten -and ($idleCpuMs -le 500)
 
 $lines = @(
     "ExplorerPid=$($idleStart.Pid)"
+    "CustomLogNotWritten=$customLogNotWritten"
     "TraceStayedIdle=$traceStayedIdle"
 ) +
     (Format-Delta 'Idle capsules' $idleStart $idleEnd) +
@@ -169,8 +175,12 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) `
 $lines | Set-Content -LiteralPath $outputPath -Encoding UTF8
 $lines
 
+if (-not $customLogNotWritten) {
+    throw "Performance check failed: legacy runtime trace file was created or modified during the run."
+}
+
 if (-not $traceStayedIdle) {
-    throw "Performance check failed: Runtime trace did not stay idle during idle scene."
+    throw "Performance check failed: Explorer idle CPU exceeded threshold (${idleCpuMs}ms)."
 }
 
 if ([Math]::Abs($gdiDelta) -gt 25) {

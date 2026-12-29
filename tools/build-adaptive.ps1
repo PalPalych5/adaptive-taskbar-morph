@@ -1,9 +1,28 @@
+param(
+    [string]$WindhawkRoot = $(if ($env:WINDHAWK_ROOT) { $env:WINDHAWK_ROOT } else { 'C:\Program Files\Windhawk' })
+)
+
 $ErrorActionPreference = 'Stop'
 
+if ($PSVersionTable.PSVersion.Major -ge 7) {
+    $PSNativeCommandArgumentPassing = 'Legacy'
+}
+
 $workspace = Split-Path -Parent $PSScriptRoot
-$compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
-$include = 'C:\Program Files\Windhawk\Compiler\include'
-$windhawkLib = 'C:\Program Files\Windhawk\Engine\1.7.3\64\windhawk.lib'
+$compiler = Join-Path $WindhawkRoot 'Compiler\bin\clang++.exe'
+$include = Join-Path $WindhawkRoot 'Compiler\include'
+$engineRoot = Join-Path $WindhawkRoot 'Engine'
+$windhawkLib = Get-ChildItem -LiteralPath $engineRoot -Directory -ErrorAction SilentlyContinue |
+    Sort-Object {
+        $v = $null
+        if ([version]::TryParse(($_.Name -replace '-.*$', ''), [ref]$v)) { $v } else { [version]'0.0.0' }
+    } -Descending |
+    ForEach-Object { Join-Path $_.FullName '64\windhawk.lib' } |
+    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+    Select-Object -First 1
+if (-not $windhawkLib) {
+    throw "Could not locate windhawk.lib under $engineRoot\*\64\windhawk.lib"
+}
 $source =
     Join-Path $workspace 'mods\adaptive-taskbar-morph.wh.cpp'
 $output =

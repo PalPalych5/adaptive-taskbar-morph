@@ -34,7 +34,6 @@ public static class AdaptiveTransitionCaptureNative {
 
 $workspace = Split-Path -Parent $PSScriptRoot
 $outputDirectory = Join-Path $workspace '.local\captures\transition'
-$runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 Get-ChildItem -LiteralPath $outputDirectory -Filter '*.png' |
     Remove-Item -Force
@@ -61,12 +60,7 @@ function Save-TaskbarFrame([int]$Index) {
     }
 }
 
-$logLineCount =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        @(Get-Content -LiteralPath $runtimeLog).Count
-    } else {
-        0
-    }
+$logLineCount = 0
 
 $window = [Windows.Window]::new()
 $window.Title = 'Adaptive Taskbar Morph transition capture'
@@ -130,19 +124,6 @@ if ($failure) {
 $frames = @(Get-ChildItem -LiteralPath $outputDirectory -Filter '*.png')
 if ($frames.Count -ne 70) {
     throw "Expected 70 transition frames, found $($frames.Count)"
-}
-
-$newLogLines =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        @(Get-Content -LiteralPath $runtimeLog |
-            Select-Object -Skip $logLineCount)
-    } else {
-        @()
-    }
-foreach ($expected in @('scene=0 mode=0', 'scene=1 mode=0', 'scene=2 mode=1')) {
-    if (-not ($newLogLines -match [regex]::Escape($expected))) {
-        throw "Runtime trace is missing expected transition: $expected"
-    }
 }
 
 Write-Output "Captured $($frames.Count) real transition frames"

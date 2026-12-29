@@ -85,8 +85,8 @@ Set-RegistryValue $registryPath 'LibraryFileName' String $dllName
 Set-RegistryValue $registryPath 'Version' String '1.0.0'
 Set-RegistryValue $registryPath 'Include' String 'explorer.exe'
 Set-RegistryValue $registryPath 'Exclude' String ''
-Set-RegistryValue $registryPath 'Architecture' String 'x86-64'
-Set-RegistryValue $registryPath 'LoggingEnabled' DWord 1
+Set-RegistryValue $registryPath 'Architecture' String 'amd64'
+Set-RegistryValue $registryPath 'LoggingEnabled' DWord ([int][bool]$DebugLogging)
 Set-RegistryValue $registryPath 'Disabled' DWord ([int](-not $Activate))
 
 $settingsPath = "$registryPath\Settings"
@@ -117,8 +117,6 @@ Set-RegistryValue $settingsPath 'behavior.captureGracePeriodMs' DWord 3000
 Set-RegistryValue $settingsPath 'behavior.fullscreen' String 'ignore'
 Set-RegistryValue $settingsPath 'behavior.excludedPrograms[0]' String ''
 Set-RegistryValue $settingsPath 'advanced.foregroundOverride' String 'automatic'
-Set-RegistryValue $settingsPath 'advanced.debugLogging' DWord `
-    ([int][bool]$DebugLogging)
 
 $settingsChangeTime = [int][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 Set-RegistryValue $registryPath 'SettingsChangeTime' DWord $settingsChangeTime

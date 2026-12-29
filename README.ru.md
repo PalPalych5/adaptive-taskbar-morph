@@ -7,7 +7,7 @@
 ![Версия](https://img.shields.io/badge/версия-1.0.0-2EA043)
 ![Лицензия](https://img.shields.io/badge/лицензия-GPL--3.0-blue)
 
-**Три сцены. Четыре стиля. Одна адаптивная панель задач.**
+**Три сцены. Пять стилей. Одна адаптивная панель задач.**
 
 ![Реальная последовательность Рабочий стол, Окно, Холодный, Тёплый и Смешанный](assets/hero.gif)
 
@@ -65,6 +65,10 @@ Sampler получил заметно разные центральные цве
 
 ![Полная полоса в Explorer](assets/screenshots/full-bar.png)
 
+**Только адаптивный цвет**
+
+![Режим Только адаптивный цвет в Explorer](assets/screenshots/adaptive-color-only.png)
+
 **Штатный фон Windows**
 
 ![Восстановленный штатный фон Windows](assets/screenshots/windows-default.png)
@@ -73,8 +77,9 @@ Sampler получил заметно разные центральные цве
 
 ![Прозрачный фон с работающими элементами панели](assets/screenshots/transparent.png)
 
-Старый обзор четырёх пресетов сохранён в `assets/presets.png`. Для режима
-«Только адаптивный цвет» пока нет отдельно подтверждённого release-снимка.
+Старый обзор четырёх пресетов сохранён в `assets/presets.png`; все пять
+отдельных визуальных режимов имеют проверенные runtime-снимки в
+`assets/screenshots/`.
 
 ## Пресеты
 
@@ -184,6 +189,10 @@ XAML-свойства. При конфликте он переходит в read
 покрыты тестами логики; совместимость со всеми сторонними инструментами вживую
 не заявляется.
 
+Подробное сравнение с другими модами и инструментами Windows 11, а также оценка
+по официальной политике пересечений Windhawk приведены в
+[docs/competitor-analysis.md](docs/competitor-analysis.md).
+
 ## Производительность
 
 Создание, закрытие, показ, скрытие, перемещение, сворачивание и восстановление
@@ -195,18 +204,29 @@ XAML-свойства. При конфликте он переходит в read
 При активном потребителе остаётся редкая контрольная выборка, чтобы цвет
 менялся и у GPU-приложений.
 
-Debug logging и runtime trace по умолчанию выключены.
+Диагностическое логирование использует встроенный `Wh_Log` Windhawk (по
+умолчанию выключено и не создаёт накладных расходов). Отдельный файл
+runtime-лога не создаётся.
 
 ## Ограничения
 
-- Только Windows 11 x86-64.
-- Приватные символы `Taskbar.View.dll` и XAML могут измениться после обновления
-  Windows.
+- Только Windows 11 x64 (`amd64`); ARM64 пока не поддерживается. Непроверенные
+  сборки Windows 11, ARM64 и произвольные мультимониторные конфигурации с разным
+  DPI не заявляются как полностью поддерживаемые.
+- **Остаточный риск внутреннего ABI Windows**: мод зависит от приватных
+  символов `Taskbar.View.dll` (`UpdateVisualStates`), x64 смещения vtable
+  C++/WinRT для получения `FrameworkElement`, недокументированных Win32 API
+  (`SetWindowCompositionAttribute`, `GetWindowBand`) и приватных имён элементов
+  XAML (`RootGrid`, `SystemTrayFrameGrid`, `BackgroundFill` и др.). Обновления
+  Windows могут нарушить эти предположения.
 - Мод не скрывает панель и не меняет размер иконок.
 - **HDR-дисплеи**: сейчас используется GDI-захват композиции рабочего стола.
   HDR-native захват и проверка tone mapping не входят в 1.0.
 - Borderless fullscreen по умолчанию игнорируется; в настройках его можно
   сопоставить профилю Maximized.
+- Работа без падений не является доказательством полной совместимости со всеми
+  сборками и сторонними модами, а короткие smoke-замеры производительности не
+  доказывают отсутствие долгосрочных утечек памяти или дескрипторов.
 - Реальная проверка нескольких мониторов, DPI, fullscreen и сочетаний с другими
   модами должна подтверждаться отдельно от результата компиляции.
 
@@ -221,7 +241,7 @@ Verifier записывает только реально собранный у�
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-adaptive-release.ps1
 ```
 
-1. **Логика и синтаксис**: 7 наборов тестов чистой C++ логики под `-Werror` и синтаксический анализ PowerShell.
+1. **Логика и синтаксис**: 8 наборов тестов чистой C++ логики под `-Werror` и синтаксический анализ PowerShell.
 2. **Оптимизированная сборка**: Компиляция production DLL без предупреждений компилятора.
 3. **Контракты сцен**: Чистая логика Desktop, Windowed и Maximized.
 4. **Пиксельные fixtures**: Фон, различимость зон и расчёт кандидата foreground;
@@ -246,8 +266,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-adaptive-logic.ps
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-adaptive.ps1
 ```
 
+Для проверки воспроизводимости сборки, метаданных и ссылок в документации:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-reproducible-build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-powershell-syntax.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\validate-public-mod.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-docs-links.ps1
+```
+
 Для официального каталога используется один самостоятельный файл
-`mods/adaptive-taskbar-morph.wh.cpp`.
+`mods/adaptive-taskbar-morph.wh.cpp`. См. также [CONTRIBUTING.md](CONTRIBUTING.md)
+и [SECURITY.md](SECURITY.md).
 
 
 ## Авторство и лицензия

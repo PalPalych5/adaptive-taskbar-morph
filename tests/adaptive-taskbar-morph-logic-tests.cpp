@@ -1,5 +1,4 @@
-#define ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
-#include "../mods/adaptive-taskbar-morph.wh.cpp"
+#include "adaptive_taskbar_morph_pure.hpp"
 
 #include <array>
 #include <cstdlib>

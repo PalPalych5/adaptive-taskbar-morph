@@ -7,12 +7,16 @@ $requiredFiles = @(
     'README.md',
     'README.ru.md',
     'CHANGELOG.md',
+    'CONTRIBUTING.md',
+    'SECURITY.md',
     'LICENSE',
     '.gitignore',
     '.github\workflows\validate.yml',
+    '.github\PULL_REQUEST_TEMPLATE.md',
     '.github\ISSUE_TEMPLATE\bug-report.yml',
     '.github\ISSUE_TEMPLATE\feature-request.yml',
     '.github\ISSUE_TEMPLATE\config.yml',
+    'docs\competitor-analysis.md',
     'assets\hero.gif',
     'assets\hero-static.png',
     'assets\presets.png',
@@ -24,6 +28,7 @@ $requiredFiles = @(
     'assets\screenshots\windowed.png',
     'assets\screenshots\maximized.png',
     'assets\screenshots\capsules.png',
+    'assets\screenshots\adaptive-color-only.png',
     'assets\screenshots\full-bar.png',
     'assets\screenshots\windows-default.png',
     'assets\screenshots\transparent.png',
@@ -75,6 +80,19 @@ foreach ($pattern in $requiredSourcePatterns) {
 
 if ($source -match '(?m)^// @id\s+morphing-frostyglass-taskbar\r?$') {
     throw 'Legacy mod id is present in the public metadata'
+}
+
+$forbiddenSourcePatterns = @(
+    @{ Pattern = 'adaptive-taskbar-morph-runtime\.log'; Reason = 'Legacy custom runtime log file path is forbidden; use Wh_Log' },
+    @{ Pattern = '(?m)^\s*-\s*debugLogging\s*:'; Reason = 'Custom debugLogging setting is forbidden; Windhawk provides built-in logging' },
+    @{ Pattern = '\bRuntimeTrace\s*\('; Reason = 'Custom RuntimeTrace logger is forbidden; use Wh_Log' },
+    @{ Pattern = 'ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST'; Reason = 'Test harness preprocessor guards are forbidden in production mod source' }
+)
+
+foreach ($entry in $forbiddenSourcePatterns) {
+    if ($source -match $entry.Pattern) {
+        throw "Source contract violation: $($entry.Reason)"
+    }
 }
 
 $officialFileName =

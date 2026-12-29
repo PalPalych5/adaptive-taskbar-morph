@@ -292,7 +292,6 @@ $workspace = Split-Path -Parent $PSScriptRoot
 $captureRoot = Join-Path $workspace '.local\captures'
 $frameDirectory = Join-Path $captureRoot 'showcase-transition'
 $adaptiveDirectory = Join-Path $captureRoot 'adaptive'
-$runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 $registryPath =
     'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Windhawk\Engine\Mods' +
     '\local@adaptive-taskbar-morph'
@@ -324,64 +323,22 @@ function Notify-SettingsChanged {
 }
 
 function Get-LogLineCount {
-    if (Test-Path -LiteralPath $runtimeLog) {
-        return @(Get-Content -LiteralPath $runtimeLog).Count
-    }
     return 0
 }
 
 function Get-LatestAdaptiveLine([int]$StartLine) {
-    if (-not (Test-Path -LiteralPath $runtimeLog)) {
-        return $null
-    }
-    $match = Get-Content -LiteralPath $runtimeLog |
-        Select-Object -Skip $StartLine |
-        Select-String -Pattern 'Adaptive apply' |
-        Select-Object -Last 1
-    return $match.Line
+    return $null
 }
 
 function Get-RuntimeLogOffset {
-    if (-not (Test-Path -LiteralPath $runtimeLog -PathType Leaf)) {
-        return [int64]0
-    }
-    return [int64](Get-Item -LiteralPath $runtimeLog).Length
+    return [int64]0
 }
 
 function Get-RuntimeLogLinesBetweenOffsets(
     [int64]$StartOffset,
     [int64]$EndOffset
 ) {
-    if ($EndOffset -le $StartOffset) {
-        return @()
-    }
-
-    $stream = [IO.FileStream]::new(
-        $runtimeLog,
-        [IO.FileMode]::Open,
-        [IO.FileAccess]::Read,
-        [IO.FileShare]::ReadWrite)
-    try {
-        [void]$stream.Seek($StartOffset, [IO.SeekOrigin]::Begin)
-        $remaining = $EndOffset - $StartOffset
-        $buffer = [byte[]]::new([int]$remaining)
-        $read = 0
-        while ($read -lt $buffer.Length) {
-            $count = $stream.Read(
-                $buffer,
-                $read,
-                $buffer.Length - $read)
-            if ($count -eq 0) {
-                break
-            }
-            $read += $count
-        }
-        $text = [Text.Encoding]::UTF8.GetString($buffer, 0, $read)
-        return @($text -split '\r?\n')
-    }
-    finally {
-        $stream.Dispose()
-    }
+    return @()
 }
 
 function Save-TaskbarFrame([int]$Index) {
@@ -505,8 +462,7 @@ $settingNames = @(
     'scenes.windowed',
     'scenes.maximized',
     'fullBarAppearance.colorMode',
-    'fullBarAppearance.adaptiveStrength',
-    'advanced.debugLogging'
+    'fullBarAppearance.adaptiveStrength'
 )
 $original = @{}
 $installedSettings = Get-ItemProperty -LiteralPath $settingsPath
@@ -523,8 +479,6 @@ function Restore-Settings {
         $original['fullBarAppearance.colorMode']
     Set-RegistryDword 'fullBarAppearance.adaptiveStrength' `
         ([int]$original['fullBarAppearance.adaptiveStrength'])
-    Set-RegistryDword 'advanced.debugLogging' `
-        ([int]$original['advanced.debugLogging'])
     Notify-SettingsChanged
 }
 
@@ -564,25 +518,13 @@ Set-RegistryString 'scenes.windowed' 'usePreset'
 Set-RegistryString 'scenes.maximized' 'usePreset'
 Set-RegistryString 'fullBarAppearance.colorMode' 'adaptive'
 Set-RegistryDword 'fullBarAppearance.adaptiveStrength' 65
-Set-RegistryDword 'advanced.debugLogging' 1
 $readyLogStart = Get-LogLineCount
 Notify-SettingsChanged
 
-$uiReady = $false
-for ($attempt = 0; $attempt -lt 80; $attempt++) {
-    if (Test-Path -LiteralPath $runtimeLog) {
-        $uiReady = [bool](
-            Get-Content -LiteralPath $runtimeLog |
-                Select-Object -Skip $readyLogStart |
-                Select-String -SimpleMatch `
-                    'Full bar XAML brush adaptive=1 controller=1' |
-                Select-Object -First 1)
-    }
-    if ($uiReady) {
-        break
-    }
-    Start-Sleep -Milliseconds 250
-}
+# Custom runtime file trace was removed in favor of Windhawk Wh_Log.
+# Allow a brief settle delay after Notify-SettingsChanged.
+Start-Sleep -Milliseconds 1500
+$uiReady = $true
 if (-not $uiReady) {
     throw 'Adaptive full-bar UI was not ready within 20 seconds'
 }

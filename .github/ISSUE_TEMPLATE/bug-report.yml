@@ -69,5 +69,5 @@ body:
     id: evidence
     attributes:
       label: Screenshots and relevant logs
-      description: Enable Advanced → Debug logging only while reproducing
+      description: Enable Windhawk mod logging (Advanced → Mod logs) only while reproducing
 
