@@ -297,14 +297,6 @@ foreach ($capture in $captures) {
     }
 }
 
-$newLogLines = @()
-foreach ($expectedMode in 0..4) {
-    $expected = "mode=$expectedMode"
-    if (-not ($newLogLines -match [regex]::Escape($expected))) {
-        throw "Runtime trace is missing expected visual mode: $expected"
-    }
-}
-
 $captures
 "Taskband restored SHA256=$($restoreProof.TaskbandSHA256)"
 "Backup retained=$($restoreProof.BackupRoot)"

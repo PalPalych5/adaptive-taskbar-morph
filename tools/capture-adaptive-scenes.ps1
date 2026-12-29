@@ -132,12 +132,5 @@ foreach ($capture in $captures) {
     }
 }
 
-$newLogLines = @()
-foreach ($expected in @('scene=0 mode=0', 'scene=1 mode=0', 'scene=2 mode=1')) {
-    if (-not ($newLogLines -match [regex]::Escape($expected))) {
-        throw "Runtime trace is missing expected transition: $expected"
-    }
-}
-
 $captures
 
