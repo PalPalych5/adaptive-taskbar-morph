@@ -77,6 +77,18 @@ if ($source -match '(?m)^// @id\s+morphing-frostyglass-taskbar\r?$') {
     throw 'Legacy mod id is present in the public metadata'
 }
 
+$forbiddenSourcePatterns = @(
+    @{ Pattern = 'adaptive-taskbar-morph-runtime\.log'; Reason = 'Legacy custom runtime log file path is forbidden; use Wh_Log' },
+    @{ Pattern = '(?m)^\s*-\s*debugLogging\s*:'; Reason = 'Custom debugLogging setting is forbidden; Windhawk provides built-in logging' },
+    @{ Pattern = '\bRuntimeTrace\s*\('; Reason = 'Custom RuntimeTrace logger is forbidden; use Wh_Log' }
+)
+
+foreach ($entry in $forbiddenSourcePatterns) {
+    if ($source -match $entry.Pattern) {
+        throw "Source contract violation: $($entry.Reason)"
+    }
+}
+
 $officialFileName =
     ([regex]::Match(
         $source,

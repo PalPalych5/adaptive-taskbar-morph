@@ -158,7 +158,6 @@ public static class AdaptiveAlwaysPresetCaptureNative {
 [AdaptiveAlwaysPresetCaptureNative]::SetProcessDPIAware() | Out-Null
 
 $workspace = Split-Path -Parent $PSScriptRoot
-$runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 $registryPath =
     'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Windhawk\Engine\Mods' +
     '\local@adaptive-taskbar-morph'
@@ -203,9 +202,6 @@ function Set-AllScenes([string]$Mode) {
 }
 
 function Get-LogLineCount {
-    if (Test-Path -LiteralPath $runtimeLog) {
-        return @(Get-Content -LiteralPath $runtimeLog).Count
-    }
     return 0
 }
 
@@ -289,8 +285,7 @@ $settingNames = @(
     'scenes.windowed',
     'scenes.maximized',
     'fullBarAppearance.colorMode',
-    'fullBarAppearance.adaptiveStrength',
-    'advanced.debugLogging'
+    'fullBarAppearance.adaptiveStrength'
 )
 $original = @{}
 $installedSettings = Get-ItemProperty -LiteralPath $settingsPath
@@ -307,8 +302,6 @@ function Restore-Settings {
         $original['fullBarAppearance.colorMode']
     Set-RegistryDword 'fullBarAppearance.adaptiveStrength' `
         ([int]$original['fullBarAppearance.adaptiveStrength'])
-    Set-RegistryDword 'advanced.debugLogging' `
-        ([int]$original['advanced.debugLogging'])
     Notify-SettingsChanged
 }
 
@@ -346,7 +339,6 @@ if ($unexpectedPinnedShortcuts.Count -gt 0) {
 $script:settingsNeedRestore = $true
 Set-RegistryString 'fullBarAppearance.colorMode' 'adaptive'
 Set-RegistryDword 'fullBarAppearance.adaptiveStrength' 65
-Set-RegistryDword 'advanced.debugLogging' 1
 Notify-SettingsChanged
 
 $screenBounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -454,12 +446,7 @@ foreach ($preset in $captureMatrix) {
     $window.Close()
     $script:captureWindow = $null
 
-    $runtimeEvidence[$preset.Slug] = @(
-        if (Test-Path -LiteralPath $runtimeLog) {
-            Get-Content -LiteralPath $runtimeLog |
-                Select-Object -Skip $presetLogStart
-        }
-    )
+    $runtimeEvidence[$preset.Slug] = @()
     if ($FaultStage -eq 'DuringCapture' -and
         $preset.Slug -eq 'always-capsules') {
         throw 'Injected Always preset fault during capture'

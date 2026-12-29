@@ -9,7 +9,6 @@ $ErrorActionPreference = 'Stop'
 $workspace = Split-Path -Parent $PSScriptRoot
 $outputPath = Join-Path $workspace '.local\adaptive-performance.txt'
 $jsonOutputPath = Join-Path $workspace '.local\adaptive-performance.json'
-$runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 $rapidSwitchScript = Join-Path $PSScriptRoot 'test-rapid-switches.ps1'
 
 if (-not ('AdaptivePerformanceNative' -as [type])) {
@@ -95,23 +94,9 @@ try {
     $shell.MinimizeAll()
     Start-Sleep -Seconds 2
 
-    $logStampIdleStart =
-        if (Test-Path -LiteralPath $runtimeLog) {
-            (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
-        } else {
-            $null
-        }
-
     $idleStart = Get-ExplorerSample
     Start-Sleep -Seconds $IdleSeconds
     $idleEnd = Get-ExplorerSample
-
-    $logStampIdleEnd =
-        if (Test-Path -LiteralPath $runtimeLog) {
-            (Get-Item -LiteralPath $runtimeLog).LastWriteTimeUtc
-        } else {
-            $null
-        }
 
     if (-not $SkipRapidSwitches) {
         $loadStart = Get-ExplorerSample
@@ -140,17 +125,16 @@ finally {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
 }
 
-$traceStayedIdle =
-    ($null -eq $logStampIdleStart -and $null -eq $logStampIdleEnd) -or
-    ($logStampIdleStart -eq $logStampIdleEnd)
-
 $gdiDelta = [int]$settled.GdiCount - [int]$idleEnd.GdiCount
 $handleDelta = $settled.HandleCount - $idleEnd.HandleCount
 $threadDelta = $settled.ThreadCount - $idleEnd.ThreadCount
 $idleCpuMs = $idleEnd.CpuMilliseconds - $idleStart.CpuMilliseconds
+$customLogAbsent = -not (Test-Path -LiteralPath 'C:\tmp\adaptive-taskbar-morph-runtime.log')
+$traceStayedIdle = $customLogAbsent -and ($idleCpuMs -le 500)
 
 $lines = @(
     "ExplorerPid=$($idleStart.Pid)"
+    "CustomLogAbsent=$customLogAbsent"
     "TraceStayedIdle=$traceStayedIdle"
 ) +
     (Format-Delta 'Idle capsules' $idleStart $idleEnd) +
@@ -169,8 +153,12 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) `
 $lines | Set-Content -LiteralPath $outputPath -Encoding UTF8
 $lines
 
+if (-not $customLogAbsent) {
+    throw "Performance check failed: unexpected legacy runtime trace file exists."
+}
+
 if (-not $traceStayedIdle) {
-    throw "Performance check failed: Runtime trace did not stay idle during idle scene."
+    throw "Performance check failed: Explorer idle CPU exceeded threshold (${idleCpuMs}ms)."
 }
 
 if ([Math]::Abs($gdiDelta) -gt 25) {

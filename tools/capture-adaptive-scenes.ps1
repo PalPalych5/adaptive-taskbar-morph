@@ -21,7 +21,6 @@ public static class AdaptiveSceneCaptureNative {
 
 $workspace = Split-Path -Parent $PSScriptRoot
 $outputDirectory = Join-Path $workspace '.local\captures'
-$runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 
 function Send-WinD {
@@ -58,12 +57,7 @@ function Save-TaskbarCapture([string]$Name) {
     }
 }
 
-$logLineCount =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        @(Get-Content -LiteralPath $runtimeLog).Count
-    } else {
-        0
-    }
+$logLineCount = 0
 
 $window = [Windows.Window]::new()
 $window.Title = 'Adaptive Taskbar Morph runtime capture'
@@ -138,13 +132,7 @@ foreach ($capture in $captures) {
     }
 }
 
-$newLogLines =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        @(Get-Content -LiteralPath $runtimeLog |
-            Select-Object -Skip $logLineCount)
-    } else {
-        @()
-    }
+$newLogLines = @()
 foreach ($expected in @('scene=0 mode=0', 'scene=1 mode=0', 'scene=2 mode=1')) {
     if (-not ($newLogLines -match [regex]::Escape($expected))) {
         throw "Runtime trace is missing expected transition: $expected"

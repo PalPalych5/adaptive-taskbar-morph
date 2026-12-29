@@ -38,8 +38,7 @@ $settingNames = @(
     'scenes.windowed',
     'scenes.maximized',
     'fullBarAppearance.colorMode',
-    'fullBarAppearance.adaptiveStrength',
-    'advanced.debugLogging'
+    'fullBarAppearance.adaptiveStrength'
 )
 
 function Get-SettingsSignature {

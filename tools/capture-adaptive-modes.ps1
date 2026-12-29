@@ -104,7 +104,6 @@ public static class AdaptiveModeCaptureNative {
 
 $workspace = Split-Path -Parent $PSScriptRoot
 $outputDirectory = Join-Path $workspace '.local\captures\modes'
-$runtimeLog = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
 $registryPath =
     'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Windhawk\Engine\Mods' +
     '\local@adaptive-taskbar-morph'
@@ -175,15 +174,7 @@ foreach ($sceneKey in $sceneKeys) {
     $original[$sceneKey] =
         (Get-ItemProperty -LiteralPath $settingsPath).$sceneKey
 }
-$originalDebug =
-    [int](Get-ItemProperty -LiteralPath $settingsPath).
-        'advanced.debugLogging'
-$logLineCount =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        @(Get-Content -LiteralPath $runtimeLog).Count
-    } else {
-        0
-    }
+$logLineCount = 0
 
 $window = [Windows.Window]::new()
 $window.Title = 'Adaptive Taskbar Morph mode capture'
@@ -211,7 +202,6 @@ function Restore-Settings {
     foreach ($sceneKey in $sceneKeys) {
         Set-RegistryString $sceneKey $original[$sceneKey]
     }
-    Set-RegistryDword 'advanced.debugLogging' $originalDebug
     Notify-SettingsChanged
 }
 
@@ -268,7 +258,6 @@ $timer.Add_Tick({
     }
 })
 
-Set-RegistryDword 'advanced.debugLogging' 1
 Set-AllScenes 'capsules'
 $script:modeShell = New-Object -ComObject Shell.Application
 $script:modeShell.MinimizeAll()
@@ -308,13 +297,7 @@ foreach ($capture in $captures) {
     }
 }
 
-$newLogLines =
-    if (Test-Path -LiteralPath $runtimeLog) {
-        @(Get-Content -LiteralPath $runtimeLog |
-            Select-Object -Skip $logLineCount)
-    } else {
-        @()
-    }
+$newLogLines = @()
 foreach ($expectedMode in 0..4) {
     $expected = "mode=$expectedMode"
     if (-not ($newLogLines -match [regex]::Escape($expected))) {

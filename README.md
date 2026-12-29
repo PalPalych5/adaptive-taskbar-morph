@@ -196,7 +196,8 @@ no visible background, separator line, or automatic foreground needs adaptive
 input. When active, it performs a low-frequency verification sample so
 GPU-rendered and changing application content can still update the tint.
 
-Debug logging and the runtime trace are disabled by default.
+Diagnostic logging uses Windhawk's built-in `Wh_Log` (disabled by default
+with zero overhead). No separate runtime log file is created.
 
 ## Limitations
 
