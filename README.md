@@ -7,7 +7,7 @@
 ![Version](https://img.shields.io/badge/version-1.0.0-2EA043)
 ![License](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-**Three scenes. Four styles. One adaptive taskbar.**
+**Three scenes. Five styles. One adaptive taskbar.**
 
 ![Real Desktop, Windowed, Cool, Warm, and Mixed sequence](assets/hero.gif)
 
@@ -75,7 +75,8 @@ Every scene can use one of five background modes:
 
 The legacy four-preset overview is retained in `assets/presets.png`; Adaptive
 Color Only is documented in the table below and does not yet have a verified
-release capture.
+release capture (capture it in an elevated session with
+`tools\capture-adaptive-modes.ps1`).
 
 ## Presets
 
@@ -185,6 +186,10 @@ values captured before Morph changed them. Conflict classification and recovery
 state are logic-tested; exhaustive live testing with every third-party tool is
 not claimed.
 
+See [docs/competitor-analysis.md](docs/competitor-analysis.md) for a detailed
+comparison with other Windows 11 taskbar mods and tools and how this project
+relates to the official Windhawk overlap policy.
+
 ## Performance model
 
 Window create, destroy, show, hide, move, minimize, restore, foreground, Peek,
@@ -201,14 +206,23 @@ with zero overhead). No separate runtime log file is created.
 
 ## Limitations
 
-- Windows 11 x64 (`amd64`) only; ARM64 is not currently supported.
-- Depends on private `Taskbar.View.dll` symbols and XAML structure that can
-  change with Windows updates.
+- Windows 11 x64 (`amd64`) only; ARM64 is not currently supported. Untested
+  Windows 11 builds, ARM64, and arbitrary multi-monitor/mixed-DPI setups are
+  not claimed as fully verified.
+- **Private Windows ABI & symbol risk**: depends on private `Taskbar.View.dll`
+  symbols (`UpdateVisualStates`), the x64 C++/WinRT vtable offset used to
+  obtain `FrameworkElement` from native implementations, undocumented Win32 APIs
+  (`SetWindowCompositionAttribute`, `GetWindowBand`), and private taskbar XAML
+  element names (`RootGrid`, `SystemTrayFrameGrid`, `BackgroundFill`, etc.).
+  Windows updates can break these assumptions.
 - Does not hide the taskbar or change icon sizes.
 - **HDR displays**: capture currently uses the GDI desktop-composition path.
   HDR-native capture and tone-mapping validation are not included in 1.0.
 - A borderless fullscreen window is ignored by default; it can use the
   Maximized profile through settings.
+- A crash-free run is not proof of complete compatibility across all builds or
+  third-party tools, and short performance smoke tests are not proof of the
+  absence of long-term memory or handle leaks.
 - Real multi-monitor, DPI, fullscreen, and third-party compatibility results
   must be reported separately from compilation status.
 
@@ -223,7 +237,7 @@ skipped, the manifest reports `PARTIAL`, not release-ready.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-adaptive-release.ps1
 ```
 
-1. **Logic & Syntax**: 7 pure C++ logic test suites under `-Werror` and strict PowerShell syntax checks.
+1. **Logic & Syntax**: 8 pure C++ logic test suites under `-Werror` and strict PowerShell syntax checks.
 2. **Optimized Production Build**: Clean compilation without warnings or debug symbols.
 3. **Scene contracts**: Pure Desktop, Windowed, and Maximized resolver coverage.
 4. **Palette fixtures**: Background pixels, spatial differentiation, and
@@ -247,8 +261,18 @@ To build the standalone production DLL:
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-adaptive.ps1
 ```
 
+To verify reproducible builds, metadata, and documentation links:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-reproducible-build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-powershell-syntax.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\validate-public-mod.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-docs-links.ps1
+```
+
 The official Windhawk submission is the single standalone file
-`mods/adaptive-taskbar-morph.wh.cpp`.
+`mods/adaptive-taskbar-morph.wh.cpp`. See [CONTRIBUTING.md](CONTRIBUTING.md)
+and [SECURITY.md](SECURITY.md) for contributor and security guidance.
 
 
 ## Credits

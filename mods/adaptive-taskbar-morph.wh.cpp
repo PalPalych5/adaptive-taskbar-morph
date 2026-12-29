@@ -51,8 +51,10 @@ for maximized windows.
 2. Open **Settings** and choose a preset.
 3. Optionally override any scene under **Scenes**.
 
-The mod is event-driven and works per monitor. It doesn't hide the taskbar or
-change icon sizes.
+The mod is event-driven and works per monitor on **Windows 11 x64 (`amd64`)**.
+It doesn't hide the taskbar or change icon sizes. Because it targets private
+`Taskbar.View.dll` symbols and taskbar XAML internals, Windows updates can
+affect compatibility.
 
 ## Compatibility
 
@@ -85,7 +87,14 @@ Background Helper, TranslucentTB, ExplorerBlurMica).
 - **Защита читаемости**: Выбор светлого или тёмного foreground с проверенным в чистой логике целевым контрастом 4.5:1.
 - **Верхняя разделительная линия**: Нейтральная, Адаптивная, Свечение или Без линии.
 - **Синхронизация с анимациями Windows**: Переходы согласованы с настройками системы.
-- **Отказоустойчивость**: Безопасный откат при конфликтах и полное восстановление свойств при выгрузке.
+- **Отказоустойчивость**: Безопасный откат при конфликтах и попытка восстановления сохранённых XAML-свойств при выгрузке.
+
+## Совместимость и ограничения
+
+Только **Windows 11 x64 (`amd64`)**. Мод зависит от приватных символов
+`Taskbar.View.dll` и внутренней структуры XAML, поэтому обновления Windows могут
+влиять на совместимость. Не рекомендуется совмещать с другими модами,
+меняющими фон, XAML или геометрию панели задач.
 
 [Подробное описание на русском](https://github.com/PalPalych5/adaptive-taskbar-morph/blob/main/README.ru.md)
 */

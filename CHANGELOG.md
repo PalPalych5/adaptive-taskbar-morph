@@ -13,3 +13,5 @@
 - **Performance Architecture**: Low-frequency adaptive worker sleeping whenever adaptive Full bar is inactive, with rapid burst coalescing.
 - **Full Localization**: Complete English and Russian metadata, settings, descriptions, and documentation.
 - **Evidence-Aware Verification**: Verification manifest distinguishes passed, skipped, logic-tested, pixel-fixture, and live checks.
+- **Engineering Hardening**: Removed test-harness `#ifdef` guards from production source, replaced custom file logging with Windhawk's built-in `Wh_Log`, hardened fail-safe off-UI-thread restoration, adaptive worker handle/generation lifecycle, `VisualWriteLease` lock scope, boxed WinRT property restoration checks, and Win32/WinRT exception boundaries.
+- **CI & Documentation**: GitHub Actions runs PowerShell syntax checks, metadata validation, docs link/version checks, showcase tests, all 8 C++23 logic test suites (`-Werror`), and a Windhawk production DLL build. Added `CONTRIBUTING.md`, `SECURITY.md`, PR template, and `docs/competitor-analysis.md`.
