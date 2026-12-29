@@ -4115,6 +4115,26 @@ class FullBarGradientController
         displayedColors = adaptiveColors;
     }
 
+    ~FullBarGradientController() {
+        Shutdown();
+    }
+
+    void Shutdown() {
+        adaptiveAnimationRunning = false;
+        onFrameUpdated = nullptr;
+        if (adaptiveAnimationTimer) {
+            try {
+                adaptiveAnimationTimer.Stop();
+                if (adaptiveAnimationTimerRegistered) {
+                    adaptiveAnimationTimer.Tick(adaptiveAnimationTimerToken);
+                }
+            } catch (...) {
+            }
+            adaptiveAnimationTimerRegistered = false;
+            adaptiveAnimationTimer = nullptr;
+        }
+    }
+
     void SetAdaptiveColors(const AdaptiveColorTriplet& colors) {
         if (colors.generation < adaptiveColors.generation) {
             return;
@@ -6433,6 +6453,9 @@ bool ConfigureFullSurfaceBrushOnUiThread(
     const std::shared_ptr<TaskbarVisualState>& state,
     const Settings& settings, bool adaptiveFullSurface) {
     auto previousController = std::move(state->fullBrushController);
+    if (previousController) {
+        previousController->Shutdown();
+    }
     if (auto full = state->customFullBackground) {
         auto adaptiveBrush = MakeFullBarBrush(
             settings.maximizedTintColor, adaptiveFullSurface);
@@ -8271,7 +8294,7 @@ void RestoreVisualOnUiThread(
     state->rootBrushController = nullptr;
     state->trayBrushController = nullptr;
     if (state->fullBrushController) {
-        state->fullBrushController->SetOnFrameUpdated(nullptr);
+        state->fullBrushController->Shutdown();
     }
     state->fullBrushController = nullptr;
 }
@@ -8599,6 +8622,12 @@ void Wh_ModSettingsChanged() {
         }
     }
     RequestAdaptiveSnapshot(kSnapshotReasonSettings);
+}
+
+void Wh_ModBeforeUninit() {
+    Wh_Log(L"Preparing to uninitialize");
+    g_unloading = true;
+    StopAdaptiveSnapshotWorker();
 }
 
 void Wh_ModUninit() {
