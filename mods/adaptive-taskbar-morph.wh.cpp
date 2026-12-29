@@ -9,7 +9,7 @@
 // @github          https://github.com/PalPalych5
 // @homepage        https://github.com/PalPalych5/adaptive-taskbar-morph
 // @include         explorer.exe
-// @architecture    x86-64
+// @architecture    amd64
 // @compilerOptions -ldwmapi -lgdi32 -lole32 -loleaut32 -lruntimeobject
 // @license         GPL-3.0
 // ==/WindhawkMod==
@@ -2704,7 +2704,7 @@ namespace wuc = winrt::Windows::UI::Composition;
 namespace wuxh = winrt::Windows::UI::Xaml::Hosting;
 namespace awge = ABI::Windows::Graphics::Effects;
 
-adaptive_taskbar_morph::ConflictStateMachine g_conflictStateMachine;
+[[clang::no_destroy]] adaptive_taskbar_morph::ConflictStateMachine g_conflictStateMachine;
 
 void ApplyRuntimeFailSafeEffects(
     adaptive_taskbar_morph::ConflictComponent comp,
@@ -3139,8 +3139,8 @@ struct Settings {
     adaptive_taskbar_morph::ForegroundDiagnosticOverride foregroundOverride{adaptive_taskbar_morph::ForegroundDiagnosticOverride::Automatic};
 };
 
-Settings g_settings{};
-std::mutex g_settingsMutex;
+[[clang::no_destroy]] Settings g_settings{};
+[[clang::no_destroy]] std::mutex g_settingsMutex;
 std::atomic<bool> g_unloading = false;
 std::atomic<bool> g_taskbarViewDllLoaded = false;
 
@@ -4824,7 +4824,7 @@ class MonitorState {
     std::unordered_map<HMONITOR, HWND> m_recentWindow;
 };
 
-MonitorState g_monitorState;
+[[clang::no_destroy]] MonitorState g_monitorState;
 constexpr unsigned kSpecialViewMultitasking = 1u << 0;
 constexpr unsigned kSpecialViewPeek = 1u << 1;
 constexpr unsigned kSpecialViewDesktop = 1u << 2;
@@ -5158,8 +5158,8 @@ bool ClearCapturedValue(const std::shared_ptr<TaskbarVisualState>& state,
     return false;
 }
 
-std::mutex g_visualsMutex;
-std::vector<std::shared_ptr<TaskbarVisualState>> g_visuals;
+[[clang::no_destroy]] std::mutex g_visualsMutex;
+[[clang::no_destroy]] std::vector<std::shared_ptr<TaskbarVisualState>> g_visuals;
 
 bool EnsureAllowedTaskbarTarget(
     const std::shared_ptr<TaskbarVisualState>& state,
@@ -5356,12 +5356,12 @@ bool IsAllBlack(const std::array<winrt::Windows::UI::Color,
     return true;
 }
 
-std::mutex g_fallbackProbeMutex;
-std::unordered_map<HMONITOR, adaptive_taskbar_morph::FallbackProbeState>
+[[clang::no_destroy]] std::mutex g_fallbackProbeMutex;
+[[clang::no_destroy]] std::unordered_map<HMONITOR, adaptive_taskbar_morph::FallbackProbeState>
     g_fallbackProbeStates;
 
-std::mutex g_samplingLifecycleMutex;
-std::unordered_map<HMONITOR, adaptive_taskbar_morph::SamplingLifecycleState>
+[[clang::no_destroy]] std::mutex g_samplingLifecycleMutex;
+[[clang::no_destroy]] std::unordered_map<HMONITOR, adaptive_taskbar_morph::SamplingLifecycleState>
     g_samplingLifecycleStates;
 
 std::optional<AdaptiveColorTriplet> SampleAdaptiveColors(
@@ -5479,8 +5479,8 @@ std::optional<AdaptiveColorTriplet> SampleAdaptiveColors(
     return colors;
 }
 
-std::mutex g_adaptiveColorsMutex;
-std::unordered_map<HMONITOR, AdaptiveColorTriplet> g_latestAdaptiveColors;
+[[clang::no_destroy]] std::mutex g_adaptiveColorsMutex;
+[[clang::no_destroy]] std::unordered_map<HMONITOR, AdaptiveColorTriplet> g_latestAdaptiveColors;
 
 std::optional<AdaptiveColorTriplet> GetLatestAdaptiveColors(
     HMONITOR monitor) {
@@ -7618,6 +7618,13 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
 }
 
 FrameworkElement GetFrameworkElementFromNative(void* pThis) {
+    // Matches the x64 C++/WinRT implementation layout used by Taskbar.View.dll
+    // (same offset as taskbar-blob-shape / taskbar-elastic-pill); ARM64 is
+    // excluded via @architecture amd64.
+    static_assert(sizeof(void*) == 8, "x64 pointer layout required");
+    if (!pThis) {
+        return nullptr;
+    }
     try {
         void* unknownPointer = reinterpret_cast<void**>(pThis) + 3;
         winrt::Windows::Foundation::IUnknown unknown;
@@ -7648,8 +7655,6 @@ void QueueTaskbarScan(void* pThis) {
                     try {
                         RegisterTaskbarVisuals(element);
                     } catch (...) {
-                        Wh_Log(L"Taskbar scan exception: %08X",
-                                     winrt::to_hresult());
                         Wh_Log(L"Taskbar scan failed: %08X",
                                winrt::to_hresult());
                     }
@@ -8374,7 +8379,7 @@ bool CheckLoadedModuleConflicts(
     return false;
 }
 
-std::vector<winrt::weak_ref<wuxc::Grid>> g_failSafeRecoveryRoots;
+[[clang::no_destroy]] std::vector<winrt::weak_ref<wuxc::Grid>> g_failSafeRecoveryRoots;
 
 void ApplyRuntimeFailSafeEffects(
     adaptive_taskbar_morph::ConflictComponent comp,
@@ -8463,14 +8468,15 @@ BOOL Wh_ModInit() {
     Wh_Log(L"Initializing");
     PopulateMonitorState();
 
-    HMODULE user32 =
-        LoadLibraryEx(L"user32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
     pSetWindowCompositionAttribute =
-        reinterpret_cast<SetWindowCompositionAttribute_t>(
-            GetProcAddress(user32, "SetWindowCompositionAttribute"));
+        user32 ? reinterpret_cast<SetWindowCompositionAttribute_t>(
+                     GetProcAddress(user32, "SetWindowCompositionAttribute"))
+               : nullptr;
     pGetWindowBand =
-        reinterpret_cast<GetWindowBand_t>(GetProcAddress(user32,
-                                                         "GetWindowBand"));
+        user32 ? reinterpret_cast<GetWindowBand_t>(
+                     GetProcAddress(user32, "GetWindowBand"))
+               : nullptr;
 
     adaptive_taskbar_morph::ConflictComponent initConflict =
         adaptive_taskbar_morph::ConflictComponent::None;

@@ -201,7 +201,7 @@ with zero overhead). No separate runtime log file is created.
 
 ## Limitations
 
-- Windows 11 x86-64 only.
+- Windows 11 x64 (`amd64`) only; ARM64 is not currently supported.
 - Depends on private `Taskbar.View.dll` symbols and XAML structure that can
   change with Windows updates.
 - Does not hide the taskbar or change icon sizes.
