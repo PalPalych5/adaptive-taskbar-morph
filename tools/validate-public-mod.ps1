@@ -28,6 +28,7 @@ $requiredFiles = @(
     'assets\screenshots\windowed.png',
     'assets\screenshots\maximized.png',
     'assets\screenshots\capsules.png',
+    'assets\screenshots\adaptive-color-only.png',
     'assets\screenshots\full-bar.png',
     'assets\screenshots\windows-default.png',
     'assets\screenshots\transparent.png',

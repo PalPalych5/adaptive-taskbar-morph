@@ -65,6 +65,10 @@ Sampler получил заметно разные центральные цве
 
 ![Полная полоса в Explorer](assets/screenshots/full-bar.png)
 
+**Только адаптивный цвет**
+
+![Режим Только адаптивный цвет в Explorer](assets/screenshots/adaptive-color-only.png)
+
 **Штатный фон Windows**
 
 ![Восстановленный штатный фон Windows](assets/screenshots/windows-default.png)
@@ -73,9 +77,9 @@ Sampler получил заметно разные центральные цве
 
 ![Прозрачный фон с работающими элементами панели](assets/screenshots/transparent.png)
 
-Старый обзор четырёх пресетов сохранён в `assets/presets.png`. Для режима
-«Только адаптивный цвет» пока нет отдельно подтверждённого release-снимка
-(снимается в повышенном режиме через `tools\capture-adaptive-modes.ps1`).
+Старый обзор четырёх пресетов сохранён в `assets/presets.png`; все пять
+отдельных визуальных режимов имеют проверенные runtime-снимки в
+`assets/screenshots/`.
 
 ## Пресеты
 

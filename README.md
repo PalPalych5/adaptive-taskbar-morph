@@ -65,6 +65,10 @@ Every scene can use one of five background modes:
 
 ![Full bar mode in Explorer](assets/screenshots/full-bar.png)
 
+**Adaptive Color Only**
+
+![Adaptive Color Only mode in Explorer](assets/screenshots/adaptive-color-only.png)
+
 **Windows default**
 
 ![Restored Windows taskbar background](assets/screenshots/windows-default.png)
@@ -73,10 +77,9 @@ Every scene can use one of five background modes:
 
 ![Transparent taskbar background with controls intact](assets/screenshots/transparent.png)
 
-The legacy four-preset overview is retained in `assets/presets.png`; Adaptive
-Color Only is documented in the table below and does not yet have a verified
-release capture (capture it in an elevated session with
-`tools\capture-adaptive-modes.ps1`).
+The legacy four-preset overview is retained in `assets/presets.png`; all five
+individual visual modes now have verified runtime captures in
+`assets/screenshots/`.
 
 ## Presets
 
