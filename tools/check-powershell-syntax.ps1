@@ -32,7 +32,8 @@ $scripts = @(
     'test-adaptive-auto-hide.ps1',
     'verify-adaptive-restoration.ps1',
     'verify-adaptive-release.ps1',
-    'verify-adaptive-release-contract-tests.ps1'
+    'verify-adaptive-release-contract-tests.ps1',
+    'test-showcase-site.ps1'
 )
 
 $allErrors = [Collections.Generic.List[object]]::new()
