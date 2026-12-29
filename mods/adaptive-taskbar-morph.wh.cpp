@@ -5877,7 +5877,7 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
     }
     HANDLE events[] = {stopEvent, requestEvent};
 
-    while (!g_unloading) {
+    while (!g_unloading && g_conflictStateMachine.ShouldWorkersRun()) {
         auto settings = GetSettingsSnapshot();
         bool polling = HasActiveAdaptiveConsumer(settings);
         DWORD waitMilliseconds = polling
@@ -6101,8 +6101,16 @@ bool StartAdaptiveSnapshotWorker() {
     if (g_snapshotThread) {
         return true;
     }
-    g_snapshotStopEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
-    g_snapshotRequestEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    if (!g_snapshotStopEvent) {
+        g_snapshotStopEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    } else {
+        ResetEvent(g_snapshotStopEvent);
+    }
+    if (!g_snapshotRequestEvent) {
+        g_snapshotRequestEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    } else {
+        ResetEvent(g_snapshotRequestEvent);
+    }
     if (!g_snapshotStopEvent || !g_snapshotRequestEvent) {
         if (g_snapshotStopEvent) CloseHandle(g_snapshotStopEvent);
         if (g_snapshotRequestEvent) CloseHandle(g_snapshotRequestEvent);
@@ -6113,17 +6121,13 @@ bool StartAdaptiveSnapshotWorker() {
     HANDLE thread = CreateThread(nullptr, 0, AdaptiveSnapshotThreadProc,
                                  nullptr, 0, nullptr);
     if (!thread) {
-        CloseHandle(g_snapshotStopEvent);
-        CloseHandle(g_snapshotRequestEvent);
-        g_snapshotStopEvent = nullptr;
-        g_snapshotRequestEvent = nullptr;
         return false;
     }
     g_snapshotThread = thread;
     return true;
 }
 
-void StopAdaptiveSnapshotWorker() {
+void StopAdaptiveSnapshotWorker(bool closeEvents = false) {
     HANDLE thread = nullptr;
     bool isSelf = false;
     {
@@ -6140,7 +6144,7 @@ void StopAdaptiveSnapshotWorker() {
         }
         CloseHandle(thread);
     }
-    {
+    if (closeEvents && !isSelf) {
         std::lock_guard lock(g_snapshotWorkerMutex);
         if (!g_snapshotThread) {
             if (g_snapshotStopEvent) {
@@ -7809,7 +7813,7 @@ HMODULE WINAPI LoadLibraryExW_Hook(LPCWSTR fileName,
             }
         }
     } catch (...) {
-        // Never allow C++ exceptions to escape LoadLibraryExW_Hook.
+        Wh_Log(L"LoadLibraryExW_Hook suppressed unexpected exception");
     }
     return module;
 }
@@ -8033,7 +8037,7 @@ void CALLBACK WinEventProc(HWINEVENTHOOK,
             lastForeground);
     }
     } catch (...) {
-        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+        Wh_Log(L"WinEventProc suppressed unexpected exception");
     }
 }
 
@@ -8090,7 +8094,7 @@ void CALLBACK PeekEventProc(HWINEVENTHOOK,
     }
     UpdateSpecialViewReason(kSpecialViewPeek, entering);
     } catch (...) {
-        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+        Wh_Log(L"PeekEventProc suppressed unexpected exception");
     }
 }
 
@@ -8137,7 +8141,7 @@ void CALLBACK ForegroundEventProc(HWINEVENTHOOK,
         L"foreground", kSnapshotReasonForeground, hWnd,
         previousForeground);
     } catch (...) {
-        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+        Wh_Log(L"ForegroundEventProc suppressed unexpected exception");
     }
 }
 
@@ -8176,7 +8180,7 @@ void CALLBACK MinimizeEventProc(HWINEVENTHOOK,
             L"minimize-end", kSnapshotReasonRestore, hWnd);
     }
     } catch (...) {
-        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+        Wh_Log(L"MinimizeEventProc suppressed unexpected exception");
     }
 }
 
@@ -8203,7 +8207,7 @@ void CALLBACK NameChangeEventProc(HWINEVENTHOOK,
             L"title", kSnapshotReasonTitle, hWnd);
     }
     } catch (...) {
-        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+        Wh_Log(L"NameChangeEventProc suppressed unexpected exception");
     }
 }
 
@@ -8499,6 +8503,7 @@ bool CheckLoadedModuleConflicts(
 }
 
 [[clang::no_destroy]] std::vector<winrt::weak_ref<wuxc::Grid>> g_failSafeRecoveryRoots;
+[[clang::no_destroy]] std::vector<wf::IAsyncAction> g_pendingFailSafeRestores;
 
 void ApplyRuntimeFailSafeEffects(
     adaptive_taskbar_morph::ConflictComponent comp,
@@ -8508,7 +8513,7 @@ void ApplyRuntimeFailSafeEffects(
                  adaptive_taskbar_morph::ConflictComponentToString(comp),
                  std::wstring(reason).c_str());
 
-    StopAdaptiveSnapshotWorker();
+    StopAdaptiveSnapshotWorker(false);
 
     std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
     {
@@ -8528,7 +8533,7 @@ void ApplyRuntimeFailSafeEffects(
                 if (dispatcher.HasThreadAccess()) {
                     RestoreVisualOnUiThread(state, /*skipIfExternallyModified=*/true);
                 } else {
-                    dispatcher.RunAsync(
+                    auto action = dispatcher.RunAsync(
                         winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
                         [state]() {
                             try {
@@ -8539,6 +8544,18 @@ void ApplyRuntimeFailSafeEffects(
                                     state->monitor);
                             }
                         });
+                    std::lock_guard lock(g_visualsMutex);
+                    g_pendingFailSafeRestores.erase(
+                        std::remove_if(
+                            g_pendingFailSafeRestores.begin(),
+                            g_pendingFailSafeRestores.end(),
+                            [](const wf::IAsyncAction& pending) {
+                                return !pending ||
+                                       pending.Status() !=
+                                           wf::AsyncStatus::Started;
+                            }),
+                        g_pendingFailSafeRestores.end());
+                    g_pendingFailSafeRestores.push_back(std::move(action));
                 }
             }
         } catch (...) {
@@ -8726,13 +8743,13 @@ void Wh_ModSettingsChanged() {
 void Wh_ModBeforeUninit() {
     Wh_Log(L"Preparing to uninitialize");
     g_unloading = true;
-    StopAdaptiveSnapshotWorker();
+    StopAdaptiveSnapshotWorker(false);
 }
 
 void Wh_ModUninit() {
     Wh_Log(L"Uninitializing");
     g_unloading = true;
-    StopAdaptiveSnapshotWorker();
+    StopAdaptiveSnapshotWorker(/*closeEvents=*/true);
 
     HANDLE eventThread = g_eventThread.exchange(nullptr);
     if (eventThread) {
@@ -8741,11 +8758,22 @@ void Wh_ModUninit() {
         CloseHandle(eventThread);
     }
 
+    std::vector<wf::IAsyncAction> pendingFailSafeRestores;
     std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
     {
         std::lock_guard lock(g_visualsMutex);
+        pendingFailSafeRestores = std::move(g_pendingFailSafeRestores);
         visuals = std::move(g_visuals);
         g_failSafeRecoveryRoots.clear();
+    }
+    for (auto& action : pendingFailSafeRestores) {
+        try {
+            if (action) {
+                action.get();
+            }
+        } catch (...) {
+            Wh_Log(L"Pending fail-safe restore wait failed during uninit");
+        }
     }
     for (auto& state : visuals) {
         if (auto root = state->rootGrid.get()) {
