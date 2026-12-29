@@ -7670,6 +7670,10 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
         Wh_Log(L"TaskbarFrameRepeater is not an ItemsRepeater");
     }
 
+    if (g_unloading) {
+        RestoreVisualOnUiThread(state);
+        return;
+    }
     state->desktopLayoutUpdatedToken = root.LayoutUpdated(
         [weakState](winrt::Windows::Foundation::IInspectable const&,
                     winrt::Windows::Foundation::IInspectable const&) {
@@ -7688,17 +7692,26 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
             }
         });
     state->trayLayoutUpdatedRegistered = true;
-    if (!ConfigureVisualStateOnUiThread(state)) {
-        Wh_Log(L"Register rollback: visual configuration failed");
+    if (g_unloading || !ConfigureVisualStateOnUiThread(state)) {
+        Wh_Log(L"Register rollback: visual configuration failed or unloading");
+        RestoreVisualOnUiThread(state);
+        return;
+    }
+    {
+        std::lock_guard lock(g_visualsMutex);
+        if (g_unloading) {
+            // Release lock before calling RestoreVisualOnUiThread below.
+        } else {
+            g_visuals.push_back(state);
+        }
+    }
+    if (g_unloading) {
+        Wh_Log(L"Register rollback: unloading before publish");
         RestoreVisualOnUiThread(state);
         return;
     }
     RequestAdaptiveSnapshot(kSnapshotReasonRegister);
     Wh_Log(L"Registered taskbar visuals for monitor %p", monitor);
-    {
-        std::lock_guard lock(g_visualsMutex);
-        g_visuals.push_back(state);
-    }
     } catch (...) {
         auto error = winrt::to_hresult();
         Wh_Log(L"Register rollback after exception: %08X", error);
