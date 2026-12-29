@@ -357,6 +357,10 @@ enum class ConflictComponent {
     TranslucentTB,
     TaskbarBackgroundHelper,
     ExplorerBlurMica,
+    FloatingTaskbar,
+    TopTaskbarBleed,
+    AdaptiveTrayContrast,
+    TaskbarBrightnessAndOpacityTuner,
     PropertyDivergence,
 };
 
@@ -374,10 +378,31 @@ constexpr const wchar_t* ConflictComponentToString(ConflictComponent comp) {
         return L"TaskbarBackgroundHelper";
     case ConflictComponent::ExplorerBlurMica:
         return L"ExplorerBlurMica";
+    case ConflictComponent::FloatingTaskbar:
+        return L"FloatingTaskbar";
+    case ConflictComponent::TopTaskbarBleed:
+        return L"TopTaskbarBleed";
+    case ConflictComponent::AdaptiveTrayContrast:
+        return L"AdaptiveTrayContrast";
+    case ConflictComponent::TaskbarBrightnessAndOpacityTuner:
+        return L"TaskbarBrightnessAndOpacityTuner";
     case ConflictComponent::PropertyDivergence:
         return L"PropertyDivergence";
     }
     return L"Unknown";
+}
+
+enum class PropertyRestorePolicy {
+    RestoreOriginal,
+    RelinquishWithoutOverwrite,
+};
+
+constexpr PropertyRestorePolicy EvaluatePropertyRestorePolicy(
+    bool skipIfExternallyModified, bool externallyModified) noexcept {
+    if (skipIfExternallyModified && externallyModified) {
+        return PropertyRestorePolicy::RelinquishWithoutOverwrite;
+    }
+    return PropertyRestorePolicy::RestoreOriginal;
 }
 
 struct CapturedPropertyState {
@@ -2219,6 +2244,40 @@ class CoordinatedTransitionTimeline {
     bool isTransitioning{false};
 };
 
+inline bool IsAsciiDigit(wchar_t c) noexcept {
+    return c >= L'0' && c <= L'9';
+}
+
+inline bool IsAllAsciiDigits(std::wstring_view s) noexcept {
+    if (s.empty()) {
+        return false;
+    }
+    for (wchar_t c : s) {
+        if (!IsAsciiDigit(c)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool IsWindhawkVersionSegment(std::wstring_view s) noexcept {
+    if (s.empty() || !IsAsciiDigit(s[0])) {
+        return false;
+    }
+    bool hasDot = false;
+    for (wchar_t c : s) {
+        if (c == L'.') {
+            hasDot = true;
+            continue;
+        }
+        bool isLower = (c >= L'a' && c <= L'z');
+        if (!IsAsciiDigit(c) && !isLower && c != L'-') {
+            return false;
+        }
+    }
+    return hasDot;
+}
+
 inline std::wstring NormalizeModuleName(std::wstring_view pathOrName) {
     size_t lastSlash = pathOrName.find_last_of(L"\\/");
     std::wstring_view name = (lastSlash != std::wstring_view::npos)
@@ -2235,6 +2294,7 @@ inline std::wstring NormalizeModuleName(std::wstring_view pathOrName) {
     constexpr std::wstring_view kDll = L".dll";
     constexpr std::wstring_view kExe = L".exe";
     constexpr std::wstring_view kWh = L".wh";
+    constexpr std::wstring_view kLocalPrefix = L"local@";
     constexpr std::wstring_view kModPrefix = L"windhawk-mod-";
 
     if (lower.size() >= kWhDll.size() &&
@@ -2251,15 +2311,39 @@ inline std::wstring NormalizeModuleName(std::wstring_view pathOrName) {
         lower.erase(lower.size() - kWh.size());
     }
 
+    if (lower.starts_with(kLocalPrefix)) {
+        lower.erase(0, kLocalPrefix.size());
+    }
     if (lower.starts_with(kModPrefix)) {
         lower.erase(0, kModPrefix.size());
+    }
+
+    // Strip Windhawk compiled DLL suffix: _<version>_<buildTag>
+    // Example: windows-11-taskbar-styler_1.11.2_849482 -> windows-11-taskbar-styler
+    if (size_t lastUnderscore = lower.rfind(L'_');
+        lastUnderscore != std::wstring::npos && lastUnderscore > 0) {
+        std::wstring_view tail(lower.data() + lastUnderscore + 1,
+                               lower.size() - lastUnderscore - 1);
+        if (IsAllAsciiDigits(tail)) {
+            size_t prevUnderscore = lower.rfind(L'_', lastUnderscore - 1);
+            if (prevUnderscore != std::wstring::npos && prevUnderscore > 0) {
+                std::wstring_view ver(lower.data() + prevUnderscore + 1,
+                                      lastUnderscore - prevUnderscore - 1);
+                if (IsWindhawkVersionSegment(ver)) {
+                    lower.erase(prevUnderscore);
+                }
+            }
+        } else if (IsWindhawkVersionSegment(tail)) {
+            lower.erase(lastUnderscore);
+        }
     }
 
     return lower;
 }
 
 inline ConflictComponent ClassifyConflictingModule(std::wstring_view normalized) {
-    if (normalized == L"taskbar-styler") {
+    if (normalized == L"windows-11-taskbar-styler" ||
+        normalized == L"taskbar-styler") {
         return ConflictComponent::TaskbarStyler;
     }
     if (normalized == L"dynamic-taskbar-transparency") {
@@ -2274,10 +2358,36 @@ inline ConflictComponent ClassifyConflictingModule(std::wstring_view normalized)
         return ConflictComponent::TaskbarBackgroundHelper;
     }
     if (normalized == L"explorerblurmica" ||
-        normalized.starts_with(L"explorerblurmica")) {
+        normalized == L"explorerblurmica64" ||
+        normalized == L"explorerblurmica32") {
         return ConflictComponent::ExplorerBlurMica;
     }
+    if (normalized == L"floating-taskbar") {
+        return ConflictComponent::FloatingTaskbar;
+    }
+    if (normalized == L"top-taskbar-bleed") {
+        return ConflictComponent::TopTaskbarBleed;
+    }
+    if (normalized == L"adaptive-tray-contrast") {
+        return ConflictComponent::AdaptiveTrayContrast;
+    }
+    if (normalized == L"taskbar-brightness-and-opacity-tuner") {
+        return ConflictComponent::TaskbarBrightnessAndOpacityTuner;
+    }
     return ConflictComponent::None;
+}
+
+inline bool IsConflictingProcessName(std::wstring_view processName,
+                                     ConflictComponent* outComponent = nullptr) {
+    std::wstring normalized = NormalizeModuleName(processName);
+    ConflictComponent comp = ConflictComponent::None;
+    if (normalized == L"translucenttb") {
+        comp = ConflictComponent::TranslucentTB;
+    }
+    if (outComponent) {
+        *outComponent = comp;
+    }
+    return comp != ConflictComponent::None;
 }
 
 inline bool IsConflictingModuleName(std::wstring_view pathOrName,
@@ -2359,6 +2469,7 @@ class ConflictStateMachine {
             return false;
         }
         m_failSafeActive = true;
+        m_requiresVisualReregistration = true;
         m_component = comp;
         m_conflictReason = std::wstring(reason);
         return true;
@@ -2382,6 +2493,7 @@ class ConflictStateMachine {
             return false;
         }
         m_failSafeActive = true;
+        m_requiresVisualReregistration = true;
         m_component = ConflictComponent::PropertyDivergence;
         m_conflictReason = std::move(reason);
         return true;
@@ -2399,6 +2511,35 @@ class ConflictStateMachine {
         m_component = ConflictComponent::None;
         m_conflictReason.clear();
         return true;
+    }
+
+    bool ReconcileOnSettingsChange(bool moduleConflictStillPresent) {
+        std::lock_guard lock(m_mutex);
+        if (!m_failSafeActive) {
+            return false;
+        }
+        // Saving Morph settings does not prove an unknown competing writer
+        // stopped; require a module reload/lifecycle reset for divergence.
+        if (m_component == ConflictComponent::PropertyDivergence) {
+            return false;
+        }
+        if (moduleConflictStillPresent) {
+            return false;
+        }
+        m_failSafeActive = false;
+        m_component = ConflictComponent::None;
+        m_conflictReason.clear();
+        return true;
+    }
+
+    [[nodiscard]] bool NeedsVisualReregistration() const {
+        std::lock_guard lock(m_mutex);
+        return m_requiresVisualReregistration;
+    }
+
+    void MarkVisualsReregistered() {
+        std::lock_guard lock(m_mutex);
+        m_requiresVisualReregistration = false;
     }
 
     [[nodiscard]] bool IsFailSafeActive() const {
@@ -2435,6 +2576,7 @@ class ConflictStateMachine {
         if (--m_visualWriteDepth == 0 && m_pendingConflict) {
             m_pendingConflict = false;
             m_failSafeActive = true;
+            m_requiresVisualReregistration = true;
             m_component = m_pendingComponent;
             m_conflictReason = std::move(m_pendingReason);
             component = m_component;
@@ -2455,6 +2597,7 @@ class ConflictStateMachine {
     std::wstring m_pendingReason{};
     DeferredConflictHandler m_deferredConflictHandler{};
     bool m_failSafeActive{false};
+    bool m_requiresVisualReregistration{false};
     ConflictComponent m_component{ConflictComponent::None};
     std::wstring m_conflictReason{};
 };
@@ -2644,7 +2787,12 @@ class CapturedDependencyProperty {
                 return false;
             }
             target.SetValue(m_property, value);
-            return m_state.FinishWrite(true);
+            if (m_state.FinishWrite(true)) {
+                m_lastAppliedValue = value;
+                m_lastAppliedCleared = false;
+                return true;
+            }
+            return false;
         } catch (...) {
             return m_state.FinishWrite(false);
         }
@@ -2671,15 +2819,82 @@ class CapturedDependencyProperty {
                 return false;
             }
             target.ClearValue(m_property);
-            return m_state.FinishWrite(true);
+            if (m_state.FinishWrite(true)) {
+                m_lastAppliedValue = nullptr;
+                m_lastAppliedCleared = true;
+                return true;
+            }
+            return false;
         } catch (...) {
             return m_state.FinishWrite(false);
         }
     }
 
-    bool Restore() {
+    bool HasExternalDivergence() const {
+        if (!m_state.isOwned) {
+            return false;
+        }
+        try {
+            auto target = m_target.get();
+            if (!target) {
+                return false;
+            }
+            auto current = target.ReadLocalValue(m_property);
+            auto unsetValue = DependencyProperty::UnsetValue();
+            bool currentIsUnset =
+                winrt::get_abi(current) == winrt::get_abi(unsetValue);
+            if (m_lastAppliedCleared) {
+                return !currentIsUnset;
+            }
+            if (currentIsUnset) {
+                return true;
+            }
+            if (winrt::get_abi(current) == winrt::get_abi(m_lastAppliedValue)) {
+                return false;
+            }
+            if (auto a = m_lastAppliedValue.try_as<double>(),
+                b = current.try_as<double>();
+                a && b) {
+                return std::abs(*a - *b) > 1e-4;
+            }
+            if (auto a = m_lastAppliedValue.try_as<Thickness>(),
+                b = current.try_as<Thickness>();
+                a && b) {
+                return std::abs(a->Left - b->Left) > 1e-4 ||
+                       std::abs(a->Top - b->Top) > 1e-4 ||
+                       std::abs(a->Right - b->Right) > 1e-4 ||
+                       std::abs(a->Bottom - b->Bottom) > 1e-4;
+            }
+            if (auto a = m_lastAppliedValue.try_as<CornerRadius>(),
+                b = current.try_as<CornerRadius>();
+                a && b) {
+                return std::abs(a->TopLeft - b->TopLeft) > 1e-4 ||
+                       std::abs(a->TopRight - b->TopRight) > 1e-4 ||
+                       std::abs(a->BottomRight - b->BottomRight) > 1e-4 ||
+                       std::abs(a->BottomLeft - b->BottomLeft) > 1e-4;
+            }
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    bool Restore(bool skipIfExternallyModified = false) {
         if (!m_state.NeedsRestore()) {
             return true;
+        }
+
+        const bool externallyModified =
+            skipIfExternallyModified && HasExternalDivergence();
+        if (adaptive_taskbar_morph::EvaluatePropertyRestorePolicy(
+                skipIfExternallyModified, externallyModified) ==
+            adaptive_taskbar_morph::PropertyRestorePolicy::
+                RelinquishWithoutOverwrite) {
+            Wh_Log(L"Skipping restore for externally modified property=%s",
+                   m_propertyName);
+            m_lastAppliedValue = nullptr;
+            m_lastAppliedCleared = false;
+            return m_state.FinishRestore(true);
         }
 
         try {
@@ -2705,6 +2920,8 @@ class CapturedDependencyProperty {
             if (!restoredExactly) {
                 return m_state.FinishRestore(false);
             }
+            m_lastAppliedValue = nullptr;
+            m_lastAppliedCleared = false;
             return m_state.FinishRestore(true);
         } catch (...) {
             return m_state.FinishRestore(false);
@@ -2740,6 +2957,8 @@ class CapturedDependencyProperty {
     DependencyProperty m_property{nullptr};
     const wchar_t* m_propertyName{nullptr};
     wf::IInspectable m_originalLocalValue{nullptr};
+    wf::IInspectable m_lastAppliedValue{nullptr};
+    bool m_lastAppliedCleared{false};
     adaptive_taskbar_morph::CapturedPropertyState m_state;
 };
 
@@ -4734,7 +4953,8 @@ struct TaskbarVisualState {
 };
 
 bool RestoreCapturedProperties(
-    const std::shared_ptr<TaskbarVisualState>& state) {
+    const std::shared_ptr<TaskbarVisualState>& state,
+    bool skipIfExternallyModified = false) {
     bool restored = true;
     if (!state->foregroundRegistry.RestoreAll()) {
         restored = false;
@@ -4743,11 +4963,9 @@ bool RestoreCapturedProperties(
     state->contrastController.Reset();
     for (auto it = state->capturedProperties.rbegin();
          it != state->capturedProperties.rend(); ++it) {
-        bool wasOwned = (*it)->IsOwned();
-        if (!(*it)->Restore()) {
+        if (!(*it)->Restore(skipIfExternallyModified)) {
             restored = false;
             Wh_Log(L"Property restore failed property=%s", (*it)->Name());
-        } else if (wasOwned) {
         }
     }
     return restored;
@@ -5944,7 +6162,8 @@ void ApplyTaskbarCornerPreference(HWND hWnd, bool maximized);
 bool EnforceFullBackgroundGeometry(
     const std::shared_ptr<TaskbarVisualState>& state);
 void RestoreVisualOnUiThread(
-    const std::shared_ptr<TaskbarVisualState>& state);
+    const std::shared_ptr<TaskbarVisualState>& state,
+    bool skipIfExternallyModified = false);
 
 void AddOpacityAnimation(wuxa::Storyboard const& storyboard,
                          DependencyObject const& target,
@@ -6188,6 +6407,23 @@ void CheckVisualPropertyDivergence(
             TriggerRuntimePropertyDivergence(
                 L"AdaptiveTaskbarFullBar.Fill", L"ExternalBrush",
                 L"MorphFullBarBrush");
+            return;
+        }
+    }
+
+    // Check owned native taskbar properties (RootGrid, SystemTrayFrameGrid,
+    // BackgroundFill, BackgroundStroke) so external writes trigger fail-safe
+    // instead of a silent write fight.
+    for (CapturedDependencyProperty* prop : state->capturedProperties) {
+        if (!prop || !prop->IsOwned()) {
+            continue;
+        }
+        if (prop == &state->fullOpacityProperty && state->storyboard) {
+            continue;
+        }
+        if (prop->HasExternalDivergence()) {
+            TriggerRuntimePropertyDivergence(
+                prop->Name(), L"ExternalValue", L"MorphAppliedValue");
             return;
         }
     }
@@ -7925,7 +8161,8 @@ void PopulateMonitorState() {
 }
 
 void RestoreVisualOnUiThread(
-    const std::shared_ptr<TaskbarVisualState>& state) {
+    const std::shared_ptr<TaskbarVisualState>& state,
+    bool skipIfExternallyModified) {
     auto diagnosticRoot = state ? state->rootGrid.get() : nullptr;
     if (!EnsureAllowedTaskbarTarget(
             state, L"XamlVisualRestore",
@@ -8013,7 +8250,7 @@ void RestoreVisualOnUiThread(
             }
         }
     }
-    RestoreCapturedProperties(state);
+    RestoreCapturedProperties(state, skipIfExternallyModified);
     if (state->nativeFallbackActive) {
         ApplyNativeBackdrop(state->taskbarWnd, false);
     }
@@ -8064,6 +8301,9 @@ bool CheckLoadedModuleConflicts(
     }
 
     static const wchar_t* const kKnownConflictDlls[] = {
+        L"windows-11-taskbar-styler.wh.dll",
+        L"windows-11-taskbar-styler.dll",
+        L"windhawk-mod-windows-11-taskbar-styler.dll",
         L"taskbar-styler.wh.dll",
         L"taskbar-styler.dll",
         L"windhawk-mod-taskbar-styler.dll",
@@ -8078,6 +8318,14 @@ bool CheckLoadedModuleConflicts(
         L"windhawk-mod-taskbar-background-helper.dll",
         L"ExplorerBlurMica.dll",
         L"ExplorerBlurMica64.dll",
+        L"floating-taskbar.wh.dll",
+        L"floating-taskbar.dll",
+        L"top-taskbar-bleed.wh.dll",
+        L"top-taskbar-bleed.dll",
+        L"adaptive-tray-contrast.wh.dll",
+        L"adaptive-tray-contrast.dll",
+        L"taskbar-brightness-and-opacity-tuner.wh.dll",
+        L"taskbar-brightness-and-opacity-tuner.dll",
     };
 
     for (const wchar_t* dllName : kKnownConflictDlls) {
@@ -8096,8 +8344,37 @@ bool CheckLoadedModuleConflicts(
         }
     }
 
+    // Detect out-of-process taskbar backdrop writers (e.g. TranslucentTB.exe).
+    HANDLE procSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (procSnap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W pe{};
+        pe.dwSize = sizeof(pe);
+        if (Process32FirstW(procSnap, &pe)) {
+            do {
+                adaptive_taskbar_morph::ConflictComponent comp =
+                    adaptive_taskbar_morph::ConflictComponent::None;
+                if (adaptive_taskbar_morph::IsConflictingProcessName(
+                        pe.szExeFile, &comp)) {
+                    if (outComponent) {
+                        *outComponent = comp;
+                    }
+                    if (outReason) {
+                        *outReason =
+                            std::wstring(L"Conflicting process running: ") +
+                            pe.szExeFile;
+                    }
+                    CloseHandle(procSnap);
+                    return true;
+                }
+            } while (Process32NextW(procSnap, &pe));
+        }
+        CloseHandle(procSnap);
+    }
+
     return false;
 }
+
+std::vector<winrt::weak_ref<wuxc::Grid>> g_failSafeRecoveryRoots;
 
 void ApplyRuntimeFailSafeEffects(
     adaptive_taskbar_morph::ConflictComponent comp,
@@ -8106,16 +8383,18 @@ void ApplyRuntimeFailSafeEffects(
     Wh_Log(L"[TaskbarMorph] ENTERING FAIL-SAFE: Component=%s Reason=%s",
                  adaptive_taskbar_morph::ConflictComponentToString(comp),
                  std::wstring(reason).c_str());
-    Wh_Log(L"Adaptive Taskbar Morph entered fail-safe mode: %s (%s)",
-           adaptive_taskbar_morph::ConflictComponentToString(comp),
-           std::wstring(reason).c_str());
 
     StopAdaptiveSnapshotWorker();
 
     std::vector<std::shared_ptr<TaskbarVisualState>> visuals;
     {
         std::lock_guard lock(g_visualsMutex);
-        visuals = g_visuals;
+        visuals = std::move(g_visuals);
+        for (const auto& state : visuals) {
+            if (state && state->rootGrid.get()) {
+                g_failSafeRecoveryRoots.push_back(state->rootGrid);
+            }
+        }
     }
     for (auto& state : visuals) {
         if (!state) continue;
@@ -8123,7 +8402,7 @@ void ApplyRuntimeFailSafeEffects(
             if (auto root = state->rootGrid.get()) {
                 auto dispatcher = root.Dispatcher();
                 if (dispatcher.HasThreadAccess()) {
-                    RestoreVisualOnUiThread(state);
+                    RestoreVisualOnUiThread(state, /*skipIfExternallyModified=*/true);
                 } else {
                     std::weak_ptr<TaskbarVisualState> weak = state;
                     dispatcher.RunAsync(
@@ -8134,7 +8413,7 @@ void ApplyRuntimeFailSafeEffects(
                                 return;
                             }
                             try {
-                                RestoreVisualOnUiThread(state);
+                                RestoreVisualOnUiThread(state, /*skipIfExternallyModified=*/true);
                             } catch (...) {
                                 Wh_Log(
                                     L"[TaskbarMorph] Deferred fail-safe restore failed monitor=%p",
@@ -8262,14 +8541,32 @@ void Wh_ModSettingsChanged() {
     bool hasConflict = CheckLoadedModuleConflicts(&currentConflict, &currentReason);
 
     if (g_conflictStateMachine.IsFailSafeActive()) {
-        if (!hasConflict) {
-            Wh_Log(L"Conflict cleared, resuming normal operation");
-            g_conflictStateMachine.Reconcile(false);
-            if (!StartAdaptiveSnapshotWorker()) {
-                Wh_Log(L"Adaptive snapshot worker could not be started on reconciliation");
-            }
-        } else {
+        if (!g_conflictStateMachine.ReconcileOnSettingsChange(hasConflict)) {
             return;
+        }
+        Wh_Log(L"Conflict cleared, resuming normal operation");
+        if (!StartAdaptiveSnapshotWorker()) {
+            Wh_Log(L"Adaptive snapshot worker could not be started on reconciliation");
+        }
+        if (g_conflictStateMachine.NeedsVisualReregistration()) {
+            std::vector<winrt::weak_ref<wuxc::Grid>> recoveryRoots;
+            {
+                std::lock_guard lock(g_visualsMutex);
+                recoveryRoots = std::move(g_failSafeRecoveryRoots);
+            }
+            for (auto& weakRoot : recoveryRoots) {
+                if (auto root = weakRoot.get()) {
+                    auto dispatcher = root.Dispatcher();
+                    dispatcher.RunAsync(
+                        winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
+                        [weakRoot]() {
+                            if (auto r = weakRoot.get()) {
+                                RegisterTaskbarVisuals(r);
+                            }
+                        });
+                }
+            }
+            g_conflictStateMachine.MarkVisualsReregistered();
         }
     } else if (hasConflict) {
         TriggerRuntimeFailSafe(currentConflict, currentReason);
@@ -8314,6 +8611,7 @@ void Wh_ModUninit() {
     {
         std::lock_guard lock(g_visualsMutex);
         visuals = std::move(g_visuals);
+        g_failSafeRecoveryRoots.clear();
     }
     for (auto& state : visuals) {
         if (auto root = state->rootGrid.get()) {

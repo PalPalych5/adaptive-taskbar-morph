@@ -89,11 +89,29 @@ function Format-Delta(
     )
 }
 
+function Get-LegacyLogSnapshot {
+    $path = 'C:\tmp\adaptive-taskbar-morph-runtime.log'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return [pscustomobject]@{
+            Exists = $false
+            Length = [int64]0
+            LastWriteTimeUtc = $null
+        }
+    }
+    $item = Get-Item -LiteralPath $path
+    return [pscustomobject]@{
+        Exists = $true
+        Length = [int64]$item.Length
+        LastWriteTimeUtc = $item.LastWriteTimeUtc
+    }
+}
+
 $shell = New-Object -ComObject Shell.Application
 try {
     $shell.MinimizeAll()
     Start-Sleep -Seconds 2
 
+    $legacyLogBefore = Get-LegacyLogSnapshot
     $idleStart = Get-ExplorerSample
     Start-Sleep -Seconds $IdleSeconds
     $idleEnd = Get-ExplorerSample
@@ -129,12 +147,16 @@ $gdiDelta = [int]$settled.GdiCount - [int]$idleEnd.GdiCount
 $handleDelta = $settled.HandleCount - $idleEnd.HandleCount
 $threadDelta = $settled.ThreadCount - $idleEnd.ThreadCount
 $idleCpuMs = $idleEnd.CpuMilliseconds - $idleStart.CpuMilliseconds
-$customLogAbsent = -not (Test-Path -LiteralPath 'C:\tmp\adaptive-taskbar-morph-runtime.log')
-$traceStayedIdle = $customLogAbsent -and ($idleCpuMs -le 500)
+$legacyLogAfter = Get-LegacyLogSnapshot
+$customLogNotWritten =
+    ($legacyLogBefore.Exists -eq $legacyLogAfter.Exists) -and
+    ($legacyLogBefore.Length -eq $legacyLogAfter.Length) -and
+    ($legacyLogBefore.LastWriteTimeUtc -eq $legacyLogAfter.LastWriteTimeUtc)
+$traceStayedIdle = $customLogNotWritten -and ($idleCpuMs -le 500)
 
 $lines = @(
     "ExplorerPid=$($idleStart.Pid)"
-    "CustomLogAbsent=$customLogAbsent"
+    "CustomLogNotWritten=$customLogNotWritten"
     "TraceStayedIdle=$traceStayedIdle"
 ) +
     (Format-Delta 'Idle capsules' $idleStart $idleEnd) +
@@ -153,8 +175,8 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) `
 $lines | Set-Content -LiteralPath $outputPath -Encoding UTF8
 $lines
 
-if (-not $customLogAbsent) {
-    throw "Performance check failed: unexpected legacy runtime trace file exists."
+if (-not $customLogNotWritten) {
+    throw "Performance check failed: legacy runtime trace file was created or modified during the run."
 }
 
 if (-not $traceStayedIdle) {

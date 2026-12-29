@@ -290,6 +290,143 @@ int main() {
                "Handler exception leaves fail-safe state active");
     }
 
+    // 10. Real Windhawk versioned/prefixed DLL normalization & exact ID matching.
+    {
+        using adaptive_taskbar_morph::EvaluatePropertyRestorePolicy;
+        using adaptive_taskbar_morph::IsConflictingProcessName;
+        using adaptive_taskbar_morph::PropertyRestorePolicy;
+
+        ConflictComponent comp = ConflictComponent::None;
+        Expect(NormalizeModuleName(L"windows-11-taskbar-styler_1.11.2_849482.dll") ==
+                   L"windows-11-taskbar-styler",
+               "Normalizes versioned Windhawk DLL name");
+        Expect(NormalizeModuleName(L"C:\\ProgramData\\Windhawk\\Engine\\Mods\\64\\local@windows-11-taskbar-styler_1.11.2_123456.dll") ==
+                   L"windows-11-taskbar-styler",
+               "Normalizes local@ full path with version/tag");
+        Expect(NormalizeModuleName(L"floating-taskbar_2.0.0-beta.1_123456.dll") ==
+                   L"floating-taskbar",
+               "Normalizes prerelease Windhawk version suffix");
+        Expect(NormalizeModuleName(L"translucenttb_helper.dll") ==
+                   L"translucenttb_helper",
+               "Does not strip arbitrary _word suffix");
+
+        Expect(IsConflictingModuleName(L"windows-11-taskbar-styler_1.11.2_849482.dll", &comp) &&
+               comp == ConflictComponent::TaskbarStyler,
+               "Detects real windows-11-taskbar-styler DLL");
+        Expect(IsConflictingModuleName(L"local@windows-11-taskbar-styler_1.11.2_123456.dll", &comp) &&
+               comp == ConflictComponent::TaskbarStyler,
+               "Detects local@ windows-11-taskbar-styler DLL");
+        Expect(IsConflictingModuleName(L"dynamic-taskbar-transparency_0.3.9_901234.dll", &comp) &&
+               comp == ConflictComponent::DynamicTaskbarTransparency,
+               "Detects versioned dynamic-taskbar-transparency DLL");
+        Expect(IsConflictingModuleName(L"local@taskbar-background-helper_1.2_555555.dll", &comp) &&
+               comp == ConflictComponent::TaskbarBackgroundHelper,
+               "Detects local@ versioned taskbar-background-helper DLL");
+        Expect(IsConflictingModuleName(L"floating-taskbar_2.3.0_777777.dll", &comp) &&
+               comp == ConflictComponent::FloatingTaskbar,
+               "Detects floating-taskbar DLL");
+        Expect(IsConflictingModuleName(L"top-taskbar-bleed_1.3.0_888888.dll", &comp) &&
+               comp == ConflictComponent::TopTaskbarBleed,
+               "Detects top-taskbar-bleed DLL");
+        Expect(IsConflictingModuleName(L"adaptive-tray-contrast_0.3.16_999999.dll", &comp) &&
+               comp == ConflictComponent::AdaptiveTrayContrast,
+               "Detects adaptive-tray-contrast DLL");
+        Expect(IsConflictingModuleName(L"taskbar-brightness-and-opacity-tuner_1.13.0_111111.dll", &comp) &&
+               comp == ConflictComponent::TaskbarBrightnessAndOpacityTuner,
+               "Detects taskbar-brightness-and-opacity-tuner DLL");
+
+        // Negative cases: non-conflicting Windhawk mods & near-miss names.
+        const wchar_t* const safeModules[] = {
+            L"local@adaptive-taskbar-morph_1.0.0_849482.dll",
+            L"taskbar-clock-customization_1.4.2_123456.dll",
+            L"taskbar-icon-size_1.2.0_123456.dll",
+            L"taskbar-button-click_1.0.0_123456.dll",
+            L"taskbar-auto-hide-speed_1.1.0_123456.dll",
+            L"dynamicdock_1.0.2_123456.dll",
+            L"windows-11-start-menu-styler_1.5.0_123456.dll",
+            L"windows-11-file-explorer-styler_1.5.0_123456.dll",
+            L"windows-11-notification-center-styler_1.5.0_123456.dll",
+            L"translucent-windows_1.8.0_123456.dll",
+            L"windows-11-taskbar-styler-helper_1.0_123.dll",
+            L"floating-taskbar-extra.dll",
+            L"my-top-taskbar-bleed.dll",
+        };
+        for (const wchar_t* safeMod : safeModules) {
+            Expect(!IsConflictingModuleName(safeMod, &comp) &&
+                   comp == ConflictComponent::None,
+                   "Safe or near-miss module must not trigger conflict");
+        }
+
+        // Out-of-process detection
+        Expect(IsConflictingProcessName(L"TranslucentTB.exe", &comp) &&
+               comp == ConflictComponent::TranslucentTB,
+               "Detects out-of-process TranslucentTB.exe");
+        Expect(IsConflictingProcessName(L"translucenttb.exe", &comp) &&
+               comp == ConflictComponent::TranslucentTB,
+               "Case-insensitive out-of-process translucenttb.exe");
+        Expect(!IsConflictingProcessName(L"explorer.exe", &comp) &&
+               comp == ConflictComponent::None,
+               "explorer.exe is not a conflicting process");
+        Expect(!IsConflictingProcessName(L"Fences.exe", &comp) &&
+               comp == ConflictComponent::None,
+               "Fences.exe is not a conflicting process");
+
+        // Safe restore policy: never clobber external writes during fail-safe.
+        Expect(EvaluatePropertyRestorePolicy(true, true) ==
+                   PropertyRestorePolicy::RelinquishWithoutOverwrite,
+               "Fail-safe skips restore for externally modified property");
+        Expect(EvaluatePropertyRestorePolicy(true, false) ==
+                   PropertyRestorePolicy::RestoreOriginal,
+               "Fail-safe restores untouched Morph-owned property");
+        Expect(EvaluatePropertyRestorePolicy(false, true) ==
+                   PropertyRestorePolicy::RestoreOriginal,
+               "Normal unload restores original property");
+    }
+
+    // 11. Settings-change reconciliation & visual re-registration state.
+    {
+        ConflictStateMachine sm;
+        Expect(sm.OnPropertyDivergence(L"BackgroundFill.Opacity", L"0.5", L"0.0"),
+               "Native property divergence enters fail-safe");
+        Expect(sm.NeedsVisualReregistration(),
+               "Fail-safe marks visuals for re-registration");
+        Expect(!sm.ReconcileOnSettingsChange(false),
+               "Saving settings must NOT clear PropertyDivergence fail-safe");
+        Expect(sm.IsFailSafeActive() && !sm.AreVisualWritesAllowed(),
+               "Remains read-only in PropertyDivergence fail-safe");
+
+        ConflictStateMachine sm2;
+        Expect(sm2.OnConflictDetected(
+                   ConflictComponent::TaskbarStyler,
+                   L"windows-11-taskbar-styler_1.11.2_849482.dll"),
+               "Module conflict enters fail-safe");
+        Expect(sm2.NeedsVisualReregistration(),
+               "Module conflict marks visuals for re-registration");
+        Expect(!sm2.ReconcileOnSettingsChange(true),
+               "Cannot exit fail-safe while module conflict remains");
+        Expect(sm2.ReconcileOnSettingsChange(false),
+               "Exits fail-safe once module conflict is gone");
+        Expect(sm2.NeedsVisualReregistration(),
+               "Visual re-registration stays pending until marked complete");
+        sm2.MarkVisualsReregistered();
+        Expect(!sm2.NeedsVisualReregistration(),
+               "Visual re-registration flag clears after re-registration");
+        Expect(!sm2.OnConflictDetected(ConflictComponent::None, L""),
+               "ConflictComponent::None never triggers fail-safe");
+    }
+
+    // 12. New component string representations.
+    {
+        Expect(std::wstring_view(ConflictComponentToString(ConflictComponent::FloatingTaskbar)) == L"FloatingTaskbar",
+               "ConflictComponentToString FloatingTaskbar");
+        Expect(std::wstring_view(ConflictComponentToString(ConflictComponent::TopTaskbarBleed)) == L"TopTaskbarBleed",
+               "ConflictComponentToString TopTaskbarBleed");
+        Expect(std::wstring_view(ConflictComponentToString(ConflictComponent::AdaptiveTrayContrast)) == L"AdaptiveTrayContrast",
+               "ConflictComponentToString AdaptiveTrayContrast");
+        Expect(std::wstring_view(ConflictComponentToString(ConflictComponent::TaskbarBrightnessAndOpacityTuner)) == L"TaskbarBrightnessAndOpacityTuner",
+               "ConflictComponentToString TaskbarBrightnessAndOpacityTuner");
+    }
+
     std::cout << "All conflict detection tests passed!\n";
     return 0;
 }
