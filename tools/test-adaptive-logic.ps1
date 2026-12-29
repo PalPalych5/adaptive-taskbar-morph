@@ -5,6 +5,13 @@ $compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
 
 $testFiles = Get-ChildItem -Path (Join-Path $workspace 'tests') -Filter 'adaptive-taskbar-morph-*-tests.cpp' | Sort-Object Name
 
+$installer = Get-Content -LiteralPath `
+    (Join-Path $PSScriptRoot 'install-adaptive-local.ps1') -Raw
+if ($installer -notmatch `
+        "topLineOverrides\.desktop'\s+String\s+'none'") {
+    throw 'Local installer must keep the no-window Desktop top line disabled'
+}
+
 if ($testFiles.Count -eq 0) {
     throw "No test files matching adaptive-taskbar-morph-*-tests.cpp found in tests directory."
 }

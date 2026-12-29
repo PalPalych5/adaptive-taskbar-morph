@@ -464,6 +464,17 @@ int main() {
                "WindowsDefault suppresses a pre-resolved line style");
     }
 
+    // Desktop and Windowed scenes have no boundary to separate from an open window by default.
+    Expect(adaptive_taskbar_morph::DefaultTopLineStyleForScene(Scene::Desktop) ==
+               SceneTopLineStyle::None,
+           "Desktop defaults to no top line when no eligible window exists");
+    Expect(adaptive_taskbar_morph::DefaultTopLineStyleForScene(Scene::Windowed) ==
+               SceneTopLineStyle::None,
+           "Windowed scene defaults to no top line by default");
+    Expect(adaptive_taskbar_morph::DefaultTopLineStyleForScene(Scene::Maximized) ==
+               SceneTopLineStyle::UseGlobal,
+           "Maximized scene inherits the global top line by default");
+
     // 8.3 Every Morph-owned visual mode preserves the resolved line style.
     const VisualMode decoratedModes[] = {
         VisualMode::Capsules,

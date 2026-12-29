@@ -240,7 +240,7 @@ Background Helper, TranslucentTB, ExplorerBlurMica).
     $name: Bottom inset
     $name:ru-RU: Нижний отступ
 - topLineOverrides:
-  - desktop: useGlobal
+  - desktop: none
     $name: Desktop top line
     $name:ru-RU: Линия на рабочем столе
     $options:
@@ -255,7 +255,7 @@ Background Helper, TranslucentTB, ExplorerBlurMica).
     - adaptive: Адаптивная линия
     - adaptiveGlow: Адаптивное свечение
     - none: Без линии
-  - windowed: useGlobal
+  - windowed: none
     $name: Windowed top line
     $name:ru-RU: Линия для обычных окон
     $options:
@@ -745,6 +745,12 @@ constexpr SceneTopLineStyle ParseSceneTopLineStyle(const wchar_t* value, SceneTo
     return fallback;
 }
 
+constexpr SceneTopLineStyle DefaultTopLineStyleForScene(Scene scene) {
+    return (scene == Scene::Desktop || scene == Scene::Windowed)
+               ? SceneTopLineStyle::None
+               : SceneTopLineStyle::UseGlobal;
+}
+
 constexpr TopLineStyle ResolveTopLineStyle(TopLineStyle globalStyle, SceneTopLineStyle sceneOverride) {
     switch (sceneOverride) {
         case SceneTopLineStyle::UseGlobal:
@@ -839,6 +845,26 @@ constexpr bool UsesAdaptiveBackground(VisualMode mode, bool isFullBarAdaptive = 
             return false;
     }
     return false;
+}
+
+// Brush construction is distinct from whether the current scene samples colors.
+template <typename BuildBrush>
+bool SynchronizeFullSurfaceBrush(VisualMode mode, bool adaptiveColor,
+                                 std::optional<bool>& configuredAdaptive,
+                                 BuildBrush&& buildBrush) {
+    const bool adaptive = UsesAdaptiveBackground(mode, adaptiveColor);
+    if (configuredAdaptive == adaptive) {
+        return true;
+    }
+    if (!buildBrush(adaptive)) {
+        return false;
+    }
+    configuredAdaptive = adaptive;
+    return true;
+}
+
+constexpr bool HideNativeTaskbarStroke(VisualMode mode) {
+    return mode != VisualMode::WindowsDefault;
 }
 
 constexpr bool UsesAdaptiveLine(TopLineStyle style, VisualMode mode) {
@@ -2436,6 +2462,28 @@ class ConflictStateMachine {
     std::wstring m_conflictReason{};
 };
 
+enum class TrayContainerType {
+    Unsupported,
+    Grid,
+    StackPanel,
+};
+
+constexpr TrayContainerType ResolveTrayContainerType(
+    std::wstring_view className) noexcept {
+    if (className == L"Windows.UI.Xaml.Controls.Grid" || className == L"Grid") {
+        return TrayContainerType::Grid;
+    }
+    if (className == L"Windows.UI.Xaml.Controls.StackPanel" ||
+        className == L"StackPanel") {
+        return TrayContainerType::StackPanel;
+    }
+    return TrayContainerType::Unsupported;
+}
+
+constexpr bool IsSupportedTrayContainer(std::wstring_view className) noexcept {
+    return ResolveTrayContainerType(className) != TrayContainerType::Unsupported;
+}
+
 }  // namespace adaptive_taskbar_morph
 
 #ifndef ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
@@ -2908,8 +2956,12 @@ struct Settings {
     adaptive_taskbar_morph::SceneMode maximizedMode{adaptive_taskbar_morph::SceneMode::UsePreset};
     adaptive_taskbar_morph::AdaptiveProfile adaptiveProfile{adaptive_taskbar_morph::AdaptiveProfile::Balanced};
     adaptive_taskbar_morph::TopLineStyle topLineStyle{adaptive_taskbar_morph::TopLineStyle::Neutral};
-    adaptive_taskbar_morph::SceneTopLineStyle desktopTopLineStyle{adaptive_taskbar_morph::SceneTopLineStyle::UseGlobal};
-    adaptive_taskbar_morph::SceneTopLineStyle windowedTopLineStyle{adaptive_taskbar_morph::SceneTopLineStyle::UseGlobal};
+    adaptive_taskbar_morph::SceneTopLineStyle desktopTopLineStyle{
+        adaptive_taskbar_morph::DefaultTopLineStyleForScene(
+            adaptive_taskbar_morph::Scene::Desktop)};
+    adaptive_taskbar_morph::SceneTopLineStyle windowedTopLineStyle{
+        adaptive_taskbar_morph::DefaultTopLineStyleForScene(
+            adaptive_taskbar_morph::Scene::Windowed)};
     adaptive_taskbar_morph::SceneTopLineStyle maximizedTopLineStyle{adaptive_taskbar_morph::SceneTopLineStyle::UseGlobal};
     adaptive_taskbar_morph::AnimationPolicy animationPolicy{adaptive_taskbar_morph::AnimationPolicy::FollowWindows};
     bool enabledAnimation{true};
@@ -3034,9 +3086,18 @@ void LoadSettings() {
     PCWSTR desktopTopLine = Wh_GetStringSetting(L"topLineOverrides.desktop");
     PCWSTR windowedTopLine = Wh_GetStringSetting(L"topLineOverrides.windowed");
     PCWSTR maximizedTopLine = Wh_GetStringSetting(L"topLineOverrides.maximized");
-    g_settings.desktopTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(desktopTopLine);
-    g_settings.windowedTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(windowedTopLine);
-    g_settings.maximizedTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(maximizedTopLine);
+    g_settings.desktopTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(
+        desktopTopLine,
+        adaptive_taskbar_morph::DefaultTopLineStyleForScene(
+            adaptive_taskbar_morph::Scene::Desktop));
+    g_settings.windowedTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(
+        windowedTopLine,
+        adaptive_taskbar_morph::DefaultTopLineStyleForScene(
+            adaptive_taskbar_morph::Scene::Windowed));
+    g_settings.maximizedTopLineStyle = adaptive_taskbar_morph::ParseSceneTopLineStyle(
+        maximizedTopLine,
+        adaptive_taskbar_morph::DefaultTopLineStyleForScene(
+            adaptive_taskbar_morph::Scene::Maximized));
     Wh_FreeStringSetting(desktopTopLine);
     Wh_FreeStringSetting(windowedTopLine);
     Wh_FreeStringSetting(maximizedTopLine);
@@ -4768,7 +4829,7 @@ struct TaskbarVisualState {
     HMONITOR monitor = nullptr;
     HWND taskbarWnd = nullptr;
     winrt::weak_ref<wuxc::Grid> rootGrid;
-    winrt::weak_ref<wuxc::Grid> trayGrid;
+    winrt::weak_ref<wuxc::Panel> trayGrid;
     winrt::weak_ref<FrameworkElement> taskbarRepeater;
     winrt::weak_ref<wuxc::Border> desktopPill;
     winrt::weak_ref<wuxc::Canvas> trayPillLayer;
@@ -4807,6 +4868,7 @@ struct TaskbarVisualState {
     winrt::com_ptr<MorphingGlassBrush> rootBrushController;
     winrt::com_ptr<MorphingGlassBrush> trayBrushController;
     std::shared_ptr<FullBarGradientController> fullBrushController;
+    std::optional<bool> configuredFullBrushAdaptive;
     wuxa::Storyboard storyboard{nullptr};
     wuxa::Storyboard desktopGeometryStoryboard{nullptr};
     wuxm::TranslateTransform desktopPillTransform{nullptr};
@@ -4912,7 +4974,7 @@ bool CaptureTaskbarProperty(
 bool CaptureTaskbarProperties(
     const std::shared_ptr<TaskbarVisualState>& state,
     wuxc::Grid const& root,
-    wuxc::Grid const& tray,
+    wuxc::Panel const& tray,
     wuxc::Control const& fullControl,
     wuxs::Rectangle const& full,
     wuxc::Grid const& fullParent,
@@ -4923,6 +4985,27 @@ bool CaptureTaskbarProperties(
                        const wchar_t* name) {
         return CaptureTaskbarProperty(state, captured, target, property, name);
     };
+
+    DependencyProperty trayBorderBrushProperty{nullptr};
+    DependencyProperty trayBorderThicknessProperty{nullptr};
+    DependencyProperty trayCornerRadiusProperty{nullptr};
+    if (tray.try_as<wuxc::Grid>()) {
+        trayBorderBrushProperty = wuxc::Grid::BorderBrushProperty();
+        trayBorderThicknessProperty = wuxc::Grid::BorderThicknessProperty();
+        trayCornerRadiusProperty = wuxc::Grid::CornerRadiusProperty();
+    } else if (tray.try_as<wuxc::StackPanel>()) {
+        trayBorderBrushProperty = wuxc::StackPanel::BorderBrushProperty();
+        trayBorderThicknessProperty = wuxc::StackPanel::BorderThicknessProperty();
+        trayCornerRadiusProperty = wuxc::StackPanel::CornerRadiusProperty();
+    }
+
+    if (!trayBorderBrushProperty || !trayBorderThicknessProperty ||
+        !trayCornerRadiusProperty) {
+        RuntimeTrace(
+            L"CaptureTaskbarProperties failed: unsupported tray container type");
+        state->capturedProperties.clear();
+        return false;
+    }
 
     if (!capture(state->rootBackgroundProperty, root,
                  wuxc::Panel::BackgroundProperty(), L"RootGrid.Background") ||
@@ -4941,16 +5024,16 @@ bool CaptureTaskbarProperties(
                  wuxc::Panel::BackgroundProperty(),
                  L"SystemTrayFrameGrid.Background") ||
         !capture(state->trayBorderBrushProperty, tray,
-                 wuxc::Grid::BorderBrushProperty(),
+                 trayBorderBrushProperty,
                  L"SystemTrayFrameGrid.BorderBrush") ||
         !capture(state->trayBorderThicknessProperty, tray,
-                 wuxc::Grid::BorderThicknessProperty(),
+                 trayBorderThicknessProperty,
                  L"SystemTrayFrameGrid.BorderThickness") ||
         !capture(state->trayMarginProperty, tray,
                  FrameworkElement::MarginProperty(),
                  L"SystemTrayFrameGrid.Margin") ||
         !capture(state->trayCornerRadiusProperty, tray,
-                 wuxc::Grid::CornerRadiusProperty(),
+                 trayCornerRadiusProperty,
                  L"SystemTrayFrameGrid.CornerRadius")) {
         state->capturedProperties.clear();
         return false;
@@ -6398,6 +6481,54 @@ void CheckVisualPropertyDivergence(
     }
 }
 
+bool ConfigureFullSurfaceBrushOnUiThread(
+    const std::shared_ptr<TaskbarVisualState>& state,
+    const Settings& settings, bool adaptiveFullSurface) {
+    auto previousController = std::move(state->fullBrushController);
+    if (auto full = state->customFullBackground) {
+        auto adaptiveBrush = MakeFullBarBrush(
+            settings.maximizedTintColor, adaptiveFullSurface);
+        state->fullBrush = adaptiveBrush.brush;
+        state->fullBrushController = std::move(adaptiveBrush.controller);
+        if (state->fullBrushController) {
+            std::weak_ptr<TaskbarVisualState> weakVisual = state;
+            state->fullBrushController->SetOnFrameUpdated(
+                [weakVisual](const AdaptiveColorTriplet& current) {
+                    if (auto s = weakVisual.lock()) {
+                        adaptive_taskbar_morph::SpatialPalette framePalette{
+                            .left = {current.left.R, current.left.G, current.left.B},
+                            .center = {current.center.R, current.center.G, current.center.B},
+                            .right = {current.right.R, current.right.G, current.right.B},
+                        };
+                        if (s->topLineBrush) {
+                            UpdateLineBrushStops(s, framePalette);
+                        }
+                        if (s->topGlowBrush) {
+                            UpdateGlowBrushStops(s, framePalette);
+                        }
+                    }
+                });
+        }
+        RuntimeTrace(
+            L"Full bar XAML brush adaptive=%d controller=%d monitor=%p",
+            adaptiveFullSurface, !!state->fullBrushController,
+            state->monitor);
+        if (adaptiveFullSurface) {
+            if (auto latest = GetLatestAdaptiveColors(state->monitor);
+                latest && state->fullBrushController) {
+                state->fullBrushController->SetAdaptiveColors(*latest);
+            }
+        }
+        full.Fill(state->fullBrush);
+        full.Visibility(Visibility::Visible);
+    } else {
+        state->fullBrush = nullptr;
+        state->fullBrushController = nullptr;
+    }
+
+    return true;
+}
+
 bool ApplyVisualStateOnUiThread(
     const std::shared_ptr<TaskbarVisualState>& state,
     adaptive_taskbar_morph::VisualMode mode,
@@ -6560,6 +6691,19 @@ bool ApplyVisualStateOnUiThread(
                 static_cast<int>(mode), root.CornerRadius().TopLeft,
                 root.Margin().Top, root.Margin().Bottom);
         }
+    }
+
+    if (!adaptive_taskbar_morph::SynchronizeFullSurfaceBrush(
+            mode, settings.adaptiveColor, state->configuredFullBrushAdaptive,
+            [&](bool adaptive) {
+                return ConfigureFullSurfaceBrushOnUiThread(state, settings, adaptive);
+            })) {
+        return false;
+    }
+    if (adaptive_taskbar_morph::HideNativeTaskbarStroke(mode) &&
+        state->fullBackgroundStroke.get() &&
+        !ApplyCapturedBoxed(state, state->fullStrokeOpacityProperty, 0.0)) {
+        return false;
     }
 
     state->appliedMode = mode;
@@ -7133,9 +7277,6 @@ bool ConfigureVisualStateOnUiThread(
     }
     auto settings = GetSettingsSnapshot();
     auto mode = GetVisualMode(state->monitor, settings);
-    bool adaptiveFullSurface =
-        adaptive_taskbar_morph::UsesAdaptiveBackground(
-            mode, settings.adaptiveColor);
     wchar_t visualValue[192];
     _snwprintf_s(
         visualValue, ARRAYSIZE(visualValue), _TRUNCATE,
@@ -7157,8 +7298,6 @@ bool ConfigureVisualStateOnUiThread(
         std::move(state->rootBrushController);
     auto previousTrayBrushController =
         std::move(state->trayBrushController);
-    auto previousFullBrushController =
-        std::move(state->fullBrushController);
 
     UIElement rootBrushHost = root;
     if (auto pill = state->desktopPill.get()) {
@@ -7202,46 +7341,7 @@ bool ConfigureVisualStateOnUiThread(
         UpdateTrayPillGeometry(state);
     }
 
-    if (auto full = state->customFullBackground) {
-        auto adaptiveBrush = MakeFullBarBrush(
-            settings.maximizedTintColor, adaptiveFullSurface);
-        state->fullBrush = adaptiveBrush.brush;
-        state->fullBrushController = std::move(adaptiveBrush.controller);
-        if (state->fullBrushController) {
-            std::weak_ptr<TaskbarVisualState> weakVisual = state;
-            state->fullBrushController->SetOnFrameUpdated(
-                [weakVisual](const AdaptiveColorTriplet& current) {
-                    if (auto s = weakVisual.lock()) {
-                        adaptive_taskbar_morph::SpatialPalette framePalette{
-                            .left = {current.left.R, current.left.G, current.left.B},
-                            .center = {current.center.R, current.center.G, current.center.B},
-                            .right = {current.right.R, current.right.G, current.right.B},
-                        };
-                        if (s->topLineBrush) {
-                            UpdateLineBrushStops(s, framePalette);
-                        }
-                        if (s->topGlowBrush) {
-                            UpdateGlowBrushStops(s, framePalette);
-                        }
-                    }
-                });
-        }
-        RuntimeTrace(
-            L"Full bar XAML brush adaptive=%d controller=%d monitor=%p",
-            adaptiveFullSurface, !!state->fullBrushController,
-            state->monitor);
-        if (adaptiveFullSurface) {
-            if (auto latest = GetLatestAdaptiveColors(state->monitor);
-                latest && state->fullBrushController) {
-                state->fullBrushController->SetAdaptiveColors(*latest);
-            }
-        }
-        full.Fill(state->fullBrush);
-        full.Visibility(Visibility::Visible);
-    } else {
-        state->fullBrush = nullptr;
-        state->fullBrushController = nullptr;
-    }
+    state->configuredFullBrushAdaptive.reset();
 
     if (!ApplyVisualStateOnUiThread(
             state, mode, false)) {
@@ -7249,7 +7349,6 @@ bool ConfigureVisualStateOnUiThread(
     }
     (void)previousRootBrushController;
     (void)previousTrayBrushController;
-    (void)previousFullBrushController;
     RuntimeTrace(L"ConfigureVisualState complete full=%d",
                  !!state->fullBackground.get());
     return true;
@@ -7348,7 +7447,7 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
                     xamlContent, [](FrameworkElement const& element) {
                         return element.Name() == L"SystemTrayFrameGrid";
                     })
-                    .try_as<wuxc::Grid>();
+                    .try_as<wuxc::Panel>();
     auto taskbarRepeater = FindDescendant(
         taskbarFrame, [](FrameworkElement const& element) {
             return element.Name() == L"TaskbarFrameRepeater";
@@ -7526,14 +7625,16 @@ void RegisterTaskbarVisuals(FrameworkElement const& trigger) {
     trayPillLayer.IsHitTestVisible(false);
     trayPillLayer.HorizontalAlignment(HorizontalAlignment::Stretch);
     trayPillLayer.VerticalAlignment(VerticalAlignment::Stretch);
-    wuxc::Grid::SetColumnSpan(
-        trayPillLayer,
-        std::max<int32_t>(
-            1, static_cast<int32_t>(tray.ColumnDefinitions().Size())));
-    wuxc::Grid::SetRowSpan(
-        trayPillLayer,
-        std::max<int32_t>(
-            1, static_cast<int32_t>(tray.RowDefinitions().Size())));
+    if (auto trayGrid = tray.try_as<wuxc::Grid>()) {
+        wuxc::Grid::SetColumnSpan(
+            trayPillLayer,
+            std::max<int32_t>(
+                1, static_cast<int32_t>(trayGrid.ColumnDefinitions().Size())));
+        wuxc::Grid::SetRowSpan(
+            trayPillLayer,
+            std::max<int32_t>(
+                1, static_cast<int32_t>(trayGrid.RowDefinitions().Size())));
+    }
     wuxc::Border trayPill;
     trayPill.Name(L"AdaptiveTaskbarTrayPill");
     trayPill.IsHitTestVisible(false);

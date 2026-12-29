@@ -109,8 +109,8 @@ Set-RegistryValue $settingsPath 'fullBarAppearance.fallbackColor' String '#10121
 Set-RegistryValue $settingsPath 'fullBarAppearance.cornerRadius' DWord 0
 Set-RegistryValue $settingsPath 'fullBarAppearance.topInset' DWord 0
 Set-RegistryValue $settingsPath 'fullBarAppearance.bottomInset' DWord 0
-Set-RegistryValue $settingsPath 'topLineOverrides.desktop' String 'useGlobal'
-Set-RegistryValue $settingsPath 'topLineOverrides.windowed' String 'useGlobal'
+Set-RegistryValue $settingsPath 'topLineOverrides.desktop' String 'none'
+Set-RegistryValue $settingsPath 'topLineOverrides.windowed' String 'none'
 Set-RegistryValue $settingsPath 'topLineOverrides.maximized' String 'useGlobal'
 Set-RegistryValue $settingsPath 'behavior.animationDurationMs' DWord 260
 Set-RegistryValue $settingsPath 'behavior.captureGracePeriodMs' DWord 3000
@@ -144,4 +144,3 @@ Write-Output "Installed=$dllName"
 Write-Output "SHA256=$builtHash"
 Write-Output "Activated=$([bool]$Activate)"
 Write-Output "OldModChanged=$([bool]($Activate -and (Test-Path -LiteralPath $oldRegistryPath)))"
-
