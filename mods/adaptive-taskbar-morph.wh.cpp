@@ -2408,8 +2408,7 @@ class ConflictStateMachine {
     class VisualWriteLease {
        public:
         VisualWriteLease(VisualWriteLease&& other) noexcept
-            : m_owner(std::exchange(other.m_owner, nullptr)),
-              m_lock(std::move(other.m_lock)) {}
+            : m_owner(std::exchange(other.m_owner, nullptr)) {}
 
         VisualWriteLease& operator=(VisualWriteLease&&) = delete;
         VisualWriteLease(const VisualWriteLease&) = delete;
@@ -2418,7 +2417,7 @@ class ConflictStateMachine {
         ~VisualWriteLease() noexcept {
             if (m_owner) {
                 try {
-                    m_owner->ReleaseVisualWriteLease(m_lock);
+                    m_owner->ReleaseVisualWriteLease();
                 } catch (...) {
                     // The state transition is committed before deferred effects
                     // run. Never let recovery failure terminate explorer.exe.
@@ -2429,26 +2428,21 @@ class ConflictStateMachine {
        private:
         friend class ConflictStateMachine;
 
-        VisualWriteLease(
-            ConflictStateMachine* owner,
-            std::unique_lock<std::recursive_mutex>&& lock)
-            : m_owner(owner), m_lock(std::move(lock)) {}
+        explicit VisualWriteLease(ConflictStateMachine* owner) noexcept
+            : m_owner(owner) {}
 
         ConflictStateMachine* m_owner;
-        std::unique_lock<std::recursive_mutex> m_lock;
     };
 
     ConflictStateMachine() = default;
 
     std::optional<VisualWriteLease> TryAcquireVisualWriteLease() const {
-        std::unique_lock lock(m_mutex);
+        std::lock_guard lock(m_mutex);
         if (m_failSafeActive || m_pendingConflict) {
             return std::nullopt;
         }
         ++m_visualWriteDepth;
-        VisualWriteLease lease(const_cast<ConflictStateMachine*>(this),
-                               std::move(lock));
-        return std::optional<VisualWriteLease>(std::move(lease));
+        return VisualWriteLease(const_cast<ConflictStateMachine*>(this));
     }
 
     void SetDeferredConflictHandler(DeferredConflictHandler handler) {
@@ -2568,23 +2562,24 @@ class ConflictStateMachine {
     }
 
    private:
-    void ReleaseVisualWriteLease(
-        std::unique_lock<std::recursive_mutex>& lock) {
+    void ReleaseVisualWriteLease() {
         DeferredConflictHandler handler;
         ConflictComponent component = ConflictComponent::None;
         std::wstring reason;
-        if (--m_visualWriteDepth == 0 && m_pendingConflict) {
-            m_pendingConflict = false;
-            m_failSafeActive = true;
-            m_requiresVisualReregistration = true;
-            m_component = m_pendingComponent;
-            m_conflictReason = std::move(m_pendingReason);
-            component = m_component;
-            reason = m_conflictReason;
-            handler = m_deferredConflictHandler;
-            m_pendingComponent = ConflictComponent::None;
+        {
+            std::lock_guard lock(m_mutex);
+            if (--m_visualWriteDepth == 0 && m_pendingConflict) {
+                m_pendingConflict = false;
+                m_failSafeActive = true;
+                m_requiresVisualReregistration = true;
+                m_component = m_pendingComponent;
+                m_conflictReason = std::move(m_pendingReason);
+                component = m_component;
+                reason = m_conflictReason;
+                handler = m_deferredConflictHandler;
+                m_pendingComponent = ConflictComponent::None;
+            }
         }
-        lock.unlock();
         if (handler) {
             handler(component, std::move(reason));
         }
@@ -2830,6 +2825,37 @@ class CapturedDependencyProperty {
         }
     }
 
+    static bool AreInspectableValuesEqual(wf::IInspectable const& expected,
+                                          wf::IInspectable const& actual) {
+        if (winrt::get_abi(expected) == winrt::get_abi(actual)) {
+            return true;
+        }
+        if (!expected || !actual) {
+            return false;
+        }
+        if (auto a = expected.try_as<double>(), b = actual.try_as<double>();
+            a && b) {
+            return std::abs(*a - *b) <= 1e-4;
+        }
+        if (auto a = expected.try_as<Thickness>(),
+            b = actual.try_as<Thickness>();
+            a && b) {
+            return std::abs(a->Left - b->Left) <= 1e-4 &&
+                   std::abs(a->Top - b->Top) <= 1e-4 &&
+                   std::abs(a->Right - b->Right) <= 1e-4 &&
+                   std::abs(a->Bottom - b->Bottom) <= 1e-4;
+        }
+        if (auto a = expected.try_as<CornerRadius>(),
+            b = actual.try_as<CornerRadius>();
+            a && b) {
+            return std::abs(a->TopLeft - b->TopLeft) <= 1e-4 &&
+                   std::abs(a->TopRight - b->TopRight) <= 1e-4 &&
+                   std::abs(a->BottomRight - b->BottomRight) <= 1e-4 &&
+                   std::abs(a->BottomLeft - b->BottomLeft) <= 1e-4;
+        }
+        return false;
+    }
+
     bool HasExternalDivergence() const {
         if (!m_state.isOwned) {
             return false;
@@ -2849,31 +2875,7 @@ class CapturedDependencyProperty {
             if (currentIsUnset) {
                 return true;
             }
-            if (winrt::get_abi(current) == winrt::get_abi(m_lastAppliedValue)) {
-                return false;
-            }
-            if (auto a = m_lastAppliedValue.try_as<double>(),
-                b = current.try_as<double>();
-                a && b) {
-                return std::abs(*a - *b) > 1e-4;
-            }
-            if (auto a = m_lastAppliedValue.try_as<Thickness>(),
-                b = current.try_as<Thickness>();
-                a && b) {
-                return std::abs(a->Left - b->Left) > 1e-4 ||
-                       std::abs(a->Top - b->Top) > 1e-4 ||
-                       std::abs(a->Right - b->Right) > 1e-4 ||
-                       std::abs(a->Bottom - b->Bottom) > 1e-4;
-            }
-            if (auto a = m_lastAppliedValue.try_as<CornerRadius>(),
-                b = current.try_as<CornerRadius>();
-                a && b) {
-                return std::abs(a->TopLeft - b->TopLeft) > 1e-4 ||
-                       std::abs(a->TopRight - b->TopRight) > 1e-4 ||
-                       std::abs(a->BottomRight - b->BottomRight) > 1e-4 ||
-                       std::abs(a->BottomLeft - b->BottomLeft) > 1e-4;
-            }
-            return true;
+            return !AreInspectableValuesEqual(m_lastAppliedValue, current);
         } catch (...) {
             return false;
         }
@@ -2913,8 +2915,8 @@ class CapturedDependencyProperty {
             bool restoredExactly =
                 m_state.restoreAction ==
                         adaptive_taskbar_morph::PropertyRestoreAction::SetValue
-                    ? winrt::get_abi(restoredLocalValue) ==
-                          winrt::get_abi(m_originalLocalValue)
+                    ? AreInspectableValuesEqual(m_originalLocalValue,
+                                                restoredLocalValue)
                     : winrt::get_abi(restoredLocalValue) ==
                           winrt::get_abi(unsetValue);
             if (!restoredExactly) {
@@ -5581,81 +5583,86 @@ void PostAdaptiveColors(HMONITOR monitor,
         }
         if (auto root = state->rootGrid.get()) {
             std::weak_ptr<TaskbarVisualState> weak = state;
-            root.Dispatcher().RunAsync(
-                winrt::Windows::UI::Core::CoreDispatcherPriority::Low,
-                [weak, colors]() {
-                    auto state = weak.lock();
-                    auto writeLease =
-                        g_conflictStateMachine.TryAcquireVisualWriteLease();
-                    if (state && !g_unloading && writeLease) {
-                        adaptive_taskbar_morph::SpatialPalette palette{
-                            .left = adaptive_taskbar_morph::RgbColor{
-                                colors.left.R, colors.left.G, colors.left.B},
-                            .center = adaptive_taskbar_morph::RgbColor{
-                                colors.center.R, colors.center.G, colors.center.B},
-                            .right = adaptive_taskbar_morph::RgbColor{
-                                colors.right.R, colors.right.G, colors.right.B},
-                        };
-                        state->lastAdaptivePalette = palette;
-                        auto settings = GetSettingsSnapshot();
-                        auto decision = state->contrastController.Update(
-                            palette, state->appliedMode,
-                            settings.foregroundOverride);
-                        ApplyContrastDecision(state, decision);
+            try {
+                root.Dispatcher().RunAsync(
+                    winrt::Windows::UI::Core::CoreDispatcherPriority::Low,
+                    [weak, colors]() {
+                        auto state = weak.lock();
+                        auto writeLease =
+                            g_conflictStateMachine.TryAcquireVisualWriteLease();
+                        if (state && !g_unloading && writeLease) {
+                            adaptive_taskbar_morph::SpatialPalette palette{
+                                .left = adaptive_taskbar_morph::RgbColor{
+                                    colors.left.R, colors.left.G, colors.left.B},
+                                .center = adaptive_taskbar_morph::RgbColor{
+                                    colors.center.R, colors.center.G, colors.center.B},
+                                .right = adaptive_taskbar_morph::RgbColor{
+                                    colors.right.R, colors.right.G, colors.right.B},
+                            };
+                            state->lastAdaptivePalette = palette;
+                            auto settings = GetSettingsSnapshot();
+                            auto decision = state->contrastController.Update(
+                                palette, state->appliedMode,
+                                settings.foregroundOverride);
+                            ApplyContrastDecision(state, decision);
 
-                        auto effectivePalette = palette;
-                        if (decision.worstStopContrast <
-                                adaptive_taskbar_morph::kMinTextContrastRatio ||
-                            decision.correctedPalette.left.r != palette.left.r ||
-                            decision.correctedPalette.left.g != palette.left.g ||
-                            decision.correctedPalette.left.b != palette.left.b ||
-                            decision.correctedPalette.center.r != palette.center.r ||
-                            decision.correctedPalette.center.g != palette.center.g ||
-                            decision.correctedPalette.center.b != palette.center.b ||
-                            decision.correctedPalette.right.r != palette.right.r ||
-                            decision.correctedPalette.right.g != palette.right.g ||
-                            decision.correctedPalette.right.b != palette.right.b) {
-                            effectivePalette = decision.correctedPalette;
-                        }
+                            auto effectivePalette = palette;
+                            if (decision.worstStopContrast <
+                                    adaptive_taskbar_morph::kMinTextContrastRatio ||
+                                decision.correctedPalette.left.r != palette.left.r ||
+                                decision.correctedPalette.left.g != palette.left.g ||
+                                decision.correctedPalette.left.b != palette.left.b ||
+                                decision.correctedPalette.center.r != palette.center.r ||
+                                decision.correctedPalette.center.g != palette.center.g ||
+                                decision.correctedPalette.center.b != palette.center.b ||
+                                decision.correctedPalette.right.r != palette.right.r ||
+                                decision.correctedPalette.right.g != palette.right.g ||
+                                decision.correctedPalette.right.b != palette.right.b) {
+                                effectivePalette = decision.correctedPalette;
+                            }
 
-                        if (state->fullBrushController) {
-                            AdaptiveColorTriplet effectiveColors = colors;
-                            effectiveColors.left = winrt::Windows::UI::Color{
-                                255, effectivePalette.left.r,
-                                effectivePalette.left.g,
-                                effectivePalette.left.b};
-                            effectiveColors.center = winrt::Windows::UI::Color{
-                                255, effectivePalette.center.r,
-                                effectivePalette.center.g,
-                                effectivePalette.center.b};
-                            effectiveColors.right = winrt::Windows::UI::Color{
-                                255, effectivePalette.right.r,
-                                effectivePalette.right.g,
-                                effectivePalette.right.b};
-                            state->fullBrushController->SetAdaptiveColors(effectiveColors);
-                        } else {
-                            if (state->topLineBrush) {
-                                UpdateLineBrushStops(state, effectivePalette);
+                            if (state->fullBrushController) {
+                                AdaptiveColorTriplet effectiveColors = colors;
+                                effectiveColors.left = winrt::Windows::UI::Color{
+                                    255, effectivePalette.left.r,
+                                    effectivePalette.left.g,
+                                    effectivePalette.left.b};
+                                effectiveColors.center = winrt::Windows::UI::Color{
+                                    255, effectivePalette.center.r,
+                                    effectivePalette.center.g,
+                                    effectivePalette.center.b};
+                                effectiveColors.right = winrt::Windows::UI::Color{
+                                    255, effectivePalette.right.r,
+                                    effectivePalette.right.g,
+                                    effectivePalette.right.b};
+                                state->fullBrushController->SetAdaptiveColors(effectiveColors);
+                            } else {
+                                if (state->topLineBrush) {
+                                    UpdateLineBrushStops(state, effectivePalette);
+                                }
+                                if (state->topGlowBrush) {
+                                    UpdateGlowBrushStops(state, effectivePalette);
+                                }
                             }
-                            if (state->topGlowBrush) {
-                                UpdateGlowBrushStops(state, effectivePalette);
+                            if (state->topNeutralBrush && decision.tone.has_value()) {
+                                auto neutralColor = adaptive_taskbar_morph::ResolveNeutralLineColor(*decision.tone);
+                                state->topNeutralBrush.Color(winrt::Windows::UI::Color{
+                                    neutralColor.a, neutralColor.r, neutralColor.g, neutralColor.b});
                             }
                         }
-                        if (state->topNeutralBrush && decision.tone.has_value()) {
-                            auto neutralColor = adaptive_taskbar_morph::ResolveNeutralLineColor(*decision.tone);
-                            state->topNeutralBrush.Color(winrt::Windows::UI::Color{
-                                neutralColor.a, neutralColor.r, neutralColor.g, neutralColor.b});
-                        }
-                    }
-                });
-        } else {
+                    });
+            } catch (...) {
+                Wh_Log(L"PostAdaptiveColors dispatch failed monitor=%p", monitor);
+            }
         }
     }
 }
 
-std::atomic<HANDLE> g_snapshotThread = nullptr;
+[[clang::no_destroy]] std::mutex g_snapshotWorkerMutex;
+HANDLE g_snapshotThread = nullptr;
 HANDLE g_snapshotStopEvent = nullptr;
 HANDLE g_snapshotRequestEvent = nullptr;
+std::atomic<uint64_t> g_adaptiveColorGeneration = 0;
 enum AdaptiveSnapshotReason : unsigned {
     kSnapshotReasonForeground = 1 << 0,
     kSnapshotReasonRestore = 1 << 1,
@@ -5691,6 +5698,7 @@ void RequestAdaptiveSnapshot(
     g_snapshotRequestGeneration.fetch_add(1, std::memory_order_acq_rel);
     g_snapshotSettleDueTick.store(
         GetTickCount64() + 700, std::memory_order_release);
+    std::lock_guard lock(g_snapshotWorkerMutex);
     if (g_snapshotRequestEvent) {
         SetEvent(g_snapshotRequestEvent);
     }
@@ -5847,8 +5855,18 @@ void UpdateMaximumSampleTime(uint64_t elapsedMicroseconds) {
 }
 
 DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
-    uint64_t generation = 0;
-    HANDLE events[] = {g_snapshotStopEvent, g_snapshotRequestEvent};
+    try {
+    HANDLE stopEvent = nullptr;
+    HANDLE requestEvent = nullptr;
+    {
+        std::lock_guard lock(g_snapshotWorkerMutex);
+        stopEvent = g_snapshotStopEvent;
+        requestEvent = g_snapshotRequestEvent;
+    }
+    if (!stopEvent || !requestEvent) {
+        return 0;
+    }
+    HANDLE events[] = {stopEvent, requestEvent};
 
     while (!g_unloading) {
         auto settings = GetSettingsSnapshot();
@@ -5871,7 +5889,8 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
         }
         DWORD waitResult = WaitForMultipleObjects(
             ARRAYSIZE(events), events, FALSE, waitMilliseconds);
-        if (waitResult == WAIT_OBJECT_0 || g_unloading) {
+        if (waitResult == WAIT_OBJECT_0 || waitResult == WAIT_FAILED ||
+            g_unloading) {
             break;
         }
         settleDueTick =
@@ -5890,13 +5909,12 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
         unsigned reasons = kSnapshotReasonContentChange;
         if (!periodicCheck && !followupCheck) {
             // Coalesce foreground, restore and title bursts into one capture.
-            ResetEvent(g_snapshotRequestEvent);
-            if (WaitForSingleObject(g_snapshotStopEvent, 180) ==
-                    WAIT_OBJECT_0 ||
+            ResetEvent(requestEvent);
+            if (WaitForSingleObject(stopEvent, 180) == WAIT_OBJECT_0 ||
                 g_unloading) {
                 break;
             }
-            ResetEvent(g_snapshotRequestEvent);
+            ResetEvent(requestEvent);
             reasons = g_snapshotReasons.exchange(
                 0, std::memory_order_acq_rel);
             if (!reasons) {
@@ -6033,7 +6051,8 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
                 fallbackColors.center = settings.fallbackColor;
                 fallbackColors.right = settings.fallbackColor;
                 fallbackColors.base = settings.fallbackColor;
-                fallbackColors.generation = ++generation;
+                fallbackColors.generation =
+                    g_adaptiveColorGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
                 g_snapshotApplications.fetch_add(1, std::memory_order_relaxed);
                 PostAdaptiveColors(monitor, fallbackColors);
                 continue;
@@ -6050,14 +6069,16 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
                 continue;
             }
 
-            if (periodicCheck) {
-            }
-            sampled->generation = ++generation;
+            sampled->generation =
+                g_adaptiveColorGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
             g_snapshotApplications.fetch_add(1, std::memory_order_relaxed);
             PostAdaptiveColors(monitor, *sampled);
         }
 
         finishFollowupIfCurrent();
+    }
+    } catch (...) {
+        Wh_Log(L"AdaptiveSnapshotThreadProc terminated by unexpected exception");
     }
 
     return 0;
@@ -6066,6 +6087,10 @@ DWORD WINAPI AdaptiveSnapshotThreadProc(void*) {
 bool StartAdaptiveSnapshotWorker() {
     if (!g_conflictStateMachine.ShouldWorkersRun()) {
         return false;
+    }
+    std::lock_guard lock(g_snapshotWorkerMutex);
+    if (g_snapshotThread) {
+        return true;
     }
     g_snapshotStopEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
     g_snapshotRequestEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr);
@@ -6090,21 +6115,34 @@ bool StartAdaptiveSnapshotWorker() {
 }
 
 void StopAdaptiveSnapshotWorker() {
-    HANDLE thread = g_snapshotThread.exchange(nullptr);
-    if (g_snapshotStopEvent) {
-        SetEvent(g_snapshotStopEvent);
+    HANDLE thread = nullptr;
+    bool isSelf = false;
+    {
+        std::lock_guard lock(g_snapshotWorkerMutex);
+        if (g_snapshotStopEvent) {
+            SetEvent(g_snapshotStopEvent);
+        }
+        thread = std::exchange(g_snapshotThread, nullptr);
+        isSelf = thread && (GetCurrentThreadId() == GetThreadId(thread));
     }
     if (thread) {
-        WaitForSingleObject(thread, INFINITE);
+        if (!isSelf) {
+            WaitForSingleObject(thread, INFINITE);
+        }
         CloseHandle(thread);
     }
-    if (g_snapshotStopEvent) {
-        CloseHandle(g_snapshotStopEvent);
-        g_snapshotStopEvent = nullptr;
-    }
-    if (g_snapshotRequestEvent) {
-        CloseHandle(g_snapshotRequestEvent);
-        g_snapshotRequestEvent = nullptr;
+    {
+        std::lock_guard lock(g_snapshotWorkerMutex);
+        if (!g_snapshotThread) {
+            if (g_snapshotStopEvent) {
+                CloseHandle(g_snapshotStopEvent);
+                g_snapshotStopEvent = nullptr;
+            }
+            if (g_snapshotRequestEvent) {
+                CloseHandle(g_snapshotRequestEvent);
+                g_snapshotRequestEvent = nullptr;
+            }
+        }
     }
 }
 
@@ -6753,23 +6791,27 @@ void ScheduleVisualState(const std::shared_ptr<TaskbarVisualState>& state,
     if (!g_conflictStateMachine.AreVisualWritesAllowed()) {
         return;
     }
-    auto root = state->rootGrid.get();
-    if (!root) {
-        return;
+    try {
+        auto root = state->rootGrid.get();
+        if (!root) {
+            return;
+        }
+        auto dispatcher = root.Dispatcher();
+        if (dispatcher.HasThreadAccess()) {
+            ApplyVisualStateOnUiThread(state, mode, animate);
+            return;
+        }
+        std::weak_ptr<TaskbarVisualState> weakState = state;
+        dispatcher.RunAsync(
+            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
+            [weakState, mode, animate]() {
+                if (auto state = weakState.lock()) {
+                    ApplyVisualStateOnUiThread(state, mode, animate);
+                }
+            });
+    } catch (...) {
+        Wh_Log(L"ScheduleVisualState failed monitor=%p", state->monitor);
     }
-    auto dispatcher = root.Dispatcher();
-    if (dispatcher.HasThreadAccess()) {
-        ApplyVisualStateOnUiThread(state, mode, animate);
-        return;
-    }
-    std::weak_ptr<TaskbarVisualState> weakState = state;
-    dispatcher.RunAsync(
-        winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-        [weakState, mode, animate]() {
-            if (auto state = weakState.lock()) {
-                ApplyVisualStateOnUiThread(state, mode, animate);
-            }
-        });
 }
 
 void UpdateVisualsForMonitor(HMONITOR monitor, bool animate) {
@@ -6909,7 +6951,7 @@ void UpdateDesktopPillGeometry(
 
         auto settings = GetSettingsSnapshot();
         bool animate =
-            settings.enabledAnimation && state->desktopPillGeometryValid &&
+            IsAnimationAllowed(settings) && state->desktopPillGeometryValid &&
             pill.Visibility() == Visibility::Visible;
         double previousLeft = state->desktopPillLeft;
         double previousWidth = state->desktopPillWidth;
@@ -7741,20 +7783,24 @@ HMODULE WINAPI LoadLibraryExW_Hook(LPCWSTR fileName,
                                    HANDLE file,
                                    DWORD flags) {
     HMODULE module = LoadLibraryExW_Original(fileName, file, flags);
-    if (module && fileName) {
-        adaptive_taskbar_morph::ConflictComponent comp =
-            adaptive_taskbar_morph::ConflictComponent::None;
-        if (adaptive_taskbar_morph::IsConflictingModuleName(fileName, &comp)) {
-            TriggerRuntimeFailSafe(
-                comp, std::wstring(L"Dynamic module load: ") + fileName);
+    try {
+        if (module && fileName) {
+            adaptive_taskbar_morph::ConflictComponent comp =
+                adaptive_taskbar_morph::ConflictComponent::None;
+            if (adaptive_taskbar_morph::IsConflictingModuleName(fileName, &comp)) {
+                TriggerRuntimeFailSafe(
+                    comp, std::wstring(L"Dynamic module load: ") + fileName);
+            }
         }
-    }
-    if (module && !g_taskbarViewDllLoaded &&
-        GetTaskbarViewModule() == module &&
-        !g_taskbarViewDllLoaded.exchange(true)) {
-        if (HookTaskbarViewSymbols(module)) {
-            Wh_ApplyHookOperations();
+        if (module && !g_taskbarViewDllLoaded &&
+            GetTaskbarViewModule() == module &&
+            !g_taskbarViewDllLoaded.exchange(true)) {
+            if (HookTaskbarViewSymbols(module)) {
+                Wh_ApplyHookOperations();
+            }
         }
+    } catch (...) {
+        // Never allow C++ exceptions to escape LoadLibraryExW_Hook.
     }
     return module;
 }
@@ -7915,6 +7961,7 @@ void CALLBACK WinEventProc(HWINEVENTHOOK,
                            LONG,
                            DWORD,
                            DWORD) {
+    try {
     if (g_unloading || objectId != OBJID_WINDOW ||
         (GetWindowLong(hWnd, GWL_STYLE) & WS_CHILD) ||
         IsTaskbarWindow(hWnd)) {
@@ -7976,6 +8023,9 @@ void CALLBACK WinEventProc(HWINEVENTHOOK,
             SceneObjectEventName(event), kSnapshotReasonRestore, hWnd,
             lastForeground);
     }
+    } catch (...) {
+        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+    }
 }
 
 void CALLBACK PeekEventProc(HWINEVENTHOOK,
@@ -7985,6 +8035,10 @@ void CALLBACK PeekEventProc(HWINEVENTHOOK,
                             LONG,
                             DWORD,
                             DWORD) {
+    try {
+    if (g_unloading) {
+        return;
+    }
     bool entering = event == EVENT_SYSTEM_PEEKSTART;
     if (entering) {
         // If peek is associated with a specific window (such as hovering a taskbar thumbnail
@@ -8026,6 +8080,9 @@ void CALLBACK PeekEventProc(HWINEVENTHOOK,
         }
     }
     UpdateSpecialViewReason(kSpecialViewPeek, entering);
+    } catch (...) {
+        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+    }
 }
 
 void CALLBACK ForegroundEventProc(HWINEVENTHOOK,
@@ -8035,6 +8092,7 @@ void CALLBACK ForegroundEventProc(HWINEVENTHOOK,
                                   LONG,
                                   DWORD,
                                   DWORD) {
+    try {
     if (g_unloading || !hWnd) {
         return;
     }
@@ -8069,6 +8127,9 @@ void CALLBACK ForegroundEventProc(HWINEVENTHOOK,
     RequestSceneReconcile(
         L"foreground", kSnapshotReasonForeground, hWnd,
         previousForeground);
+    } catch (...) {
+        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+    }
 }
 
 void CALLBACK MinimizeEventProc(HWINEVENTHOOK,
@@ -8078,6 +8139,7 @@ void CALLBACK MinimizeEventProc(HWINEVENTHOOK,
                                 LONG,
                                 DWORD,
                                 DWORD) {
+    try {
     if (g_unloading || !hWnd || IsTaskbarWindow(hWnd)) {
         return;
     }
@@ -8104,6 +8166,9 @@ void CALLBACK MinimizeEventProc(HWINEVENTHOOK,
         RequestSceneReconcile(
             L"minimize-end", kSnapshotReasonRestore, hWnd);
     }
+    } catch (...) {
+        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
+    }
 }
 
 void CALLBACK NameChangeEventProc(HWINEVENTHOOK,
@@ -8113,6 +8178,7 @@ void CALLBACK NameChangeEventProc(HWINEVENTHOOK,
                                   LONG,
                                   DWORD,
                                   DWORD) {
+    try {
     if (g_unloading || objectId != OBJID_WINDOW || !hWnd ||
         hWnd != GetForegroundWindow() ||
         (GetWindowLong(hWnd, GWL_STYLE) & WS_CHILD) ||
@@ -8126,6 +8192,9 @@ void CALLBACK NameChangeEventProc(HWINEVENTHOOK,
         UsesAdaptiveFullBar(monitor, settings)) {
         RequestSceneReconcile(
             L"title", kSnapshotReasonTitle, hWnd);
+    }
+    } catch (...) {
+        // Never allow C++ exceptions to escape a WinEvent CALLBACK.
     }
 }
 
@@ -8450,14 +8519,9 @@ void ApplyRuntimeFailSafeEffects(
                 if (dispatcher.HasThreadAccess()) {
                     RestoreVisualOnUiThread(state, /*skipIfExternallyModified=*/true);
                 } else {
-                    std::weak_ptr<TaskbarVisualState> weak = state;
                     dispatcher.RunAsync(
                         winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-                        [weak]() {
-                            auto state = weak.lock();
-                            if (!state) {
-                                return;
-                            }
+                        [state]() {
                             try {
                                 RestoreVisualOnUiThread(state, /*skipIfExternallyModified=*/true);
                             } catch (...) {
@@ -8602,15 +8666,19 @@ void Wh_ModSettingsChanged() {
                 recoveryRoots = std::move(g_failSafeRecoveryRoots);
             }
             for (auto& weakRoot : recoveryRoots) {
-                if (auto root = weakRoot.get()) {
-                    auto dispatcher = root.Dispatcher();
-                    dispatcher.RunAsync(
-                        winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-                        [weakRoot]() {
-                            if (auto r = weakRoot.get()) {
-                                RegisterTaskbarVisuals(r);
-                            }
-                        });
+                try {
+                    if (auto root = weakRoot.get()) {
+                        auto dispatcher = root.Dispatcher();
+                        dispatcher.RunAsync(
+                            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
+                            [weakRoot]() {
+                                if (auto r = weakRoot.get()) {
+                                    RegisterTaskbarVisuals(r);
+                                }
+                            });
+                    }
+                } catch (...) {
+                    Wh_Log(L"Settings reconciliation reregistration failed");
                 }
             }
             g_conflictStateMachine.MarkVisualsReregistered();
@@ -8627,16 +8695,20 @@ void Wh_ModSettingsChanged() {
         visuals = g_visuals;
     }
     for (auto& state : visuals) {
-        if (auto root = state->rootGrid.get()) {
-            auto dispatcher = root.Dispatcher();
-            std::weak_ptr<TaskbarVisualState> weak = state;
-            dispatcher.RunAsync(
-                winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-                [weak]() {
-                    if (auto state = weak.lock()) {
-                        ConfigureVisualStateOnUiThread(state);
-                    }
-                });
+        try {
+            if (auto root = state->rootGrid.get()) {
+                auto dispatcher = root.Dispatcher();
+                std::weak_ptr<TaskbarVisualState> weak = state;
+                dispatcher.RunAsync(
+                    winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
+                    [weak]() {
+                        if (auto state = weak.lock()) {
+                            ConfigureVisualStateOnUiThread(state);
+                        }
+                    });
+            }
+        } catch (...) {
+            Wh_Log(L"Settings update dispatch failed monitor=%p", state->monitor);
         }
     }
     RequestAdaptiveSnapshot(kSnapshotReasonSettings);

@@ -1,9 +1,11 @@
 #include "adaptive_taskbar_morph_pure.hpp"
 
+#include <atomic>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 
 namespace {
 
@@ -444,6 +446,40 @@ int main() {
                "Fail-safe still activates when deferred handler is cleared");
         Expect(!handlerInvoked,
                "Cleared deferred handler is never invoked");
+    }
+
+    // 14. OnConflictDetected from another thread does not block on VisualWriteLease.
+    {
+        ConflictStateMachine sm;
+        std::atomic<bool> handlerInvoked{false};
+        std::atomic<bool> conflictReturned{false};
+        sm.SetDeferredConflictHandler(
+            [&](ConflictComponent comp, std::wstring) {
+                if (comp == ConflictComponent::TaskbarStyler) {
+                    handlerInvoked.store(true, std::memory_order_release);
+                }
+            });
+        auto writeLease = sm.TryAcquireVisualWriteLease();
+        Expect(writeLease.has_value(),
+               "Clean state grants lease for cross-thread conflict test");
+        std::thread detector([&]() {
+            bool immediate = sm.OnConflictDetected(
+                ConflictComponent::TaskbarStyler,
+                L"Cross-thread conflict during visual write");
+            Expect(!immediate,
+                   "Cross-thread conflict defers activation while lease is held");
+            conflictReturned.store(true, std::memory_order_release);
+        });
+        detector.join();
+        Expect(conflictReturned.load(std::memory_order_acquire),
+               "OnConflictDetected returned without blocking on active lease");
+        Expect(!sm.IsFailSafeActive() &&
+                   !handlerInvoked.load(std::memory_order_acquire),
+               "Fail-safe remains deferred until VisualWriteLease is released");
+        writeLease.reset();
+        Expect(sm.IsFailSafeActive() &&
+                   handlerInvoked.load(std::memory_order_acquire),
+               "Fail-safe activates and invokes handler once lease is released");
     }
 
     std::cout << "All conflict detection tests passed!\n";
