@@ -2626,7 +2626,7 @@ constexpr bool IsSupportedTrayContainer(std::wstring_view className) noexcept {
 
 }  // namespace adaptive_taskbar_morph
 
-#ifndef ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
+// === Runtime implementation ===
 
 // Source code is published under the GNU General Public License v3.0.
 //
@@ -8705,5 +8705,3 @@ void Wh_ModUninit() {
         g_settings.excludedPrograms.clear();
     }
 }
-
-#endif  // ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST

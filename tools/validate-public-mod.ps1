@@ -80,7 +80,8 @@ if ($source -match '(?m)^// @id\s+morphing-frostyglass-taskbar\r?$') {
 $forbiddenSourcePatterns = @(
     @{ Pattern = 'adaptive-taskbar-morph-runtime\.log'; Reason = 'Legacy custom runtime log file path is forbidden; use Wh_Log' },
     @{ Pattern = '(?m)^\s*-\s*debugLogging\s*:'; Reason = 'Custom debugLogging setting is forbidden; Windhawk provides built-in logging' },
-    @{ Pattern = '\bRuntimeTrace\s*\('; Reason = 'Custom RuntimeTrace logger is forbidden; use Wh_Log' }
+    @{ Pattern = '\bRuntimeTrace\s*\('; Reason = 'Custom RuntimeTrace logger is forbidden; use Wh_Log' },
+    @{ Pattern = 'ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST'; Reason = 'Test harness preprocessor guards are forbidden in production mod source' }
 )
 
 foreach ($entry in $forbiddenSourcePatterns) {

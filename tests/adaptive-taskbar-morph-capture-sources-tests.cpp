@@ -1,6 +1,5 @@
-#define ADAPTIVE_TASKBAR_MORPH_LOGIC_TEST
 #include <windows.h>
-#include "../mods/adaptive-taskbar-morph.wh.cpp"
+#include "adaptive_taskbar_morph_pure.hpp"
 
 #include <cstdlib>
 #include <iostream>

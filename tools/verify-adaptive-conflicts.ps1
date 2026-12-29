@@ -106,20 +106,39 @@ Write-Host "  -> All $($negativeCases.Count) negative modules confirmed non-conf
 # Run pure C++ conflict tests
 $workspace = Split-Path -Parent $PSScriptRoot
 $compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
+$modSource = Join-Path $workspace 'mods\adaptive-taskbar-morph.wh.cpp'
+$marker = '// === Runtime implementation ==='
 $conflictTestCpp = Join-Path $workspace 'tests\adaptive-taskbar-morph-conflict-tests.cpp'
 $conflictTestExe = Join-Path $workspace '.adaptive-taskbar-morph-conflict-tests.exe'
+$pureHeaderDir = Join-Path $env:TEMP ("atm-pure-logic-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $pureHeaderDir | Out-Null
+$pureHeaderPath = Join-Path $pureHeaderDir 'adaptive_taskbar_morph_pure.hpp'
 
-Write-Host "Compiling and running pure C++ conflict tests..."
-& $compiler '-std=c++23' '-Wall' '-Wextra' '-Werror' '-static' $conflictTestCpp '-o' $conflictTestExe
-if ($LASTEXITCODE -ne 0) {
-    throw "Conflict tests compilation failed with exit code $LASTEXITCODE"
-}
+try {
+    $allLines = [IO.File]::ReadAllLines($modSource)
+    $markerIndex = [Array]::IndexOf($allLines, $marker)
+    if ($markerIndex -lt 0) {
+        throw "Pure/runtime separator marker not found in $modSource"
+    }
+    [IO.File]::WriteAllLines($pureHeaderPath, $allLines[0..($markerIndex - 1)], [Text.UTF8Encoding]::new($false))
 
-& $conflictTestExe
-if ($LASTEXITCODE -ne 0) {
-    throw "Conflict tests execution failed with exit code $LASTEXITCODE"
+    Write-Host "Compiling and running pure C++ conflict tests..."
+    & $compiler '-std=c++23' '-Wall' '-Wextra' '-Werror' '-static' "-I$pureHeaderDir" $conflictTestCpp '-o' $conflictTestExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "Conflict tests compilation failed with exit code $LASTEXITCODE"
+    }
+
+    & $conflictTestExe
+    if ($LASTEXITCODE -ne 0) {
+        throw "Conflict tests execution failed with exit code $LASTEXITCODE"
+    }
 }
-Remove-Item -Path $conflictTestExe -Force -ErrorAction SilentlyContinue
+finally {
+    Remove-Item -Path $conflictTestExe -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $pureHeaderDir) {
+        Remove-Item -LiteralPath $pureHeaderDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 Write-Host "  -> Pure C++ conflict tests passed."
 
 if ($CheckLiveExplorer) {

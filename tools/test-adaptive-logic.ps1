@@ -2,6 +2,8 @@ $ErrorActionPreference = 'Stop'
 
 $workspace = Split-Path -Parent $PSScriptRoot
 $compiler = 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe'
+$modSource = Join-Path $workspace 'mods\adaptive-taskbar-morph.wh.cpp'
+$marker = '// === Runtime implementation ==='
 
 $testFiles = Get-ChildItem -Path (Join-Path $workspace 'tests') -Filter 'adaptive-taskbar-morph-*-tests.cpp' | Sort-Object Name
 
@@ -16,21 +18,39 @@ if ($testFiles.Count -eq 0) {
     throw "No test files matching adaptive-taskbar-morph-*-tests.cpp found in tests directory."
 }
 
-foreach ($file in $testFiles) {
-    $source = $file.FullName
-    $exeName = ".$($file.BaseName).exe"
-    $output = Join-Path $workspace $exeName
+$pureHeaderDir = Join-Path $env:TEMP ("atm-pure-logic-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $pureHeaderDir | Out-Null
+$pureHeaderPath = Join-Path $pureHeaderDir 'adaptive_taskbar_morph_pure.hpp'
 
-    Write-Host "Compiling $($file.Name)..."
-    & $compiler '-std=c++23' '-Wall' '-Wextra' '-Werror' '-static' $source '-o' $output
-    if ($LASTEXITCODE -ne 0) {
-        throw "Test compilation failed for $($file.Name) with exit code $LASTEXITCODE"
+try {
+    $allLines = [IO.File]::ReadAllLines($modSource)
+    $markerIndex = [Array]::IndexOf($allLines, $marker)
+    if ($markerIndex -lt 0) {
+        throw "Pure/runtime separator marker not found in $modSource"
     }
+    [IO.File]::WriteAllLines($pureHeaderPath, $allLines[0..($markerIndex - 1)], [Text.UTF8Encoding]::new($false))
 
-    Write-Host "Running $($file.Name)..."
-    & $output
-    if ($LASTEXITCODE -ne 0) {
-        throw "Test execution failed for $($file.Name) with exit code $LASTEXITCODE"
+    foreach ($file in $testFiles) {
+        $source = $file.FullName
+        $exeName = ".$($file.BaseName).exe"
+        $output = Join-Path $workspace $exeName
+
+        Write-Host "Compiling $($file.Name)..."
+        & $compiler '-std=c++23' '-Wall' '-Wextra' '-Werror' '-static' "-I$pureHeaderDir" $source '-o' $output
+        if ($LASTEXITCODE -ne 0) {
+            throw "Test compilation failed for $($file.Name) with exit code $LASTEXITCODE"
+        }
+
+        Write-Host "Running $($file.Name)..."
+        & $output
+        if ($LASTEXITCODE -ne 0) {
+            throw "Test execution failed for $($file.Name) with exit code $LASTEXITCODE"
+        }
+    }
+}
+finally {
+    if (Test-Path -LiteralPath $pureHeaderDir) {
+        Remove-Item -LiteralPath $pureHeaderDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
